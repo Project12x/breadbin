@@ -75,6 +75,14 @@ void BreadbinProcessor::processBlock(juce::AudioBuffer<float> &buffer,
       break;
     }
   }
+
+  // Apply safety chain (subsonic filter, ultrasonic filter, limiter)
+  // CRITICAL: These were prepared but never applied before!
+  juce::dsp::AudioBlock<float> block(buffer);
+  juce::dsp::ProcessContextReplacing<float> context(block);
+  subsonicFilter.process(context);   // Remove DC and subsonic rumble
+  ultrasonicFilter.process(context); // Remove ultrasonic frequencies
+  safetyLimiter.process(context);    // Prevent clipping/distortion
 }
 
 void BreadbinProcessor::handleMidiEvent(const juce::MidiMessage &msg) {
@@ -178,6 +186,8 @@ void BreadbinProcessor::applyVoiceSettings(int voice) {
   sid.setDecay(sidVoice, settings.decay);
   sid.setSustain(sidVoice, settings.sustain);
   sid.setRelease(sidVoice, settings.release);
+  sid.setRingMod(sidVoice, settings.ringMod);
+  sid.setHardSync(sidVoice, settings.hardSync);
 }
 
 void BreadbinProcessor::setLeftChipModel(SIDEngine::ChipModel model) {

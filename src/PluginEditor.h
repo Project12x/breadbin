@@ -70,6 +70,10 @@ private:
   juce::Label attackLabel, decayLabel, sustainLabel, releaseLabel;
   juce::Label panLabel;
 
+  // Ring Mod and Hard Sync toggles
+  juce::ToggleButton ringModButton{"Ring"};
+  juce::ToggleButton hardSyncButton{"Sync"};
+
   // Virtual keyboard
   juce::MidiKeyboardState keyboardState;
   juce::MidiKeyboardComponent keyboard;

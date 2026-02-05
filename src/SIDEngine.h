@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 
 // Forward declare reSIDfp class
 namespace reSIDfp {
@@ -41,6 +42,11 @@ public:
   void setSustain(int voice, int sustain); // 0-15
   void setRelease(int voice, int release); // 0-15
 
+  // Ring modulation and Hard sync
+  void setRingMod(int voice,
+                  bool enabled); // Voice ring-mods with previous voice
+  void setHardSync(int voice, bool enabled); // Voice syncs from previous voice
+
   // Filter parameters
   void setFilterCutoff(int cutoff);       // 0-2047
   void setFilterResonance(int resonance); // 0-15
@@ -78,6 +84,8 @@ private:
     uint8_t sustain = 15;
     uint8_t release = 0;
     bool gateOn = false;
+    bool ringMod = false;
+    bool hardSync = false;
   };
   std::array<VoiceCache, 3> voiceCache;
 
@@ -87,6 +95,9 @@ private:
   uint8_t filterMode = 0;
   uint8_t filterVoiceMask = 0;
   uint8_t masterVolume = 15;
+
+  // Register cache to prevent redundant writes (like FigBug)
+  std::unordered_map<uint8_t, uint8_t> regCache;
 
   void writeRegister(uint8_t reg, uint8_t value);
   void updateVoiceRegisters(int voice);

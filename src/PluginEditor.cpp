@@ -329,6 +329,30 @@ void BreadbinEditor::setupVoiceEditor() {
   panSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
   panSlider.onValueChange = [this]() { saveUIToVoice(selectedVoice); };
   addAndMakeVisible(panSlider);
+
+  // Ring Mod and Hard Sync toggles
+  // SID hardware: Ring Mod requires Triangle waveform, uses previous voice as
+  // modulator Voice mapping: V0 uses V2, V1 uses V0, V2 uses V1 (within each
+  // SID)
+  ringModButton.setButtonText("Ring");
+  ringModButton.setTooltip("Ring modulation (requires Triangle wave)\n"
+                           "V1 uses V3 as modulator, V2 uses V1, V3 uses V2\n"
+                           "V4 uses V6 as modulator, V5 uses V4, V6 uses V5");
+  ringModButton.onClick = [this]() {
+    // Ring mod requires Triangle waveform - auto-set it
+    if (ringModButton.getToggleState()) {
+      waveformSelector.setSelectedId(1); // Triangle
+    }
+    saveUIToVoice(selectedVoice);
+  };
+  addAndMakeVisible(ringModButton);
+
+  hardSyncButton.setButtonText("Sync");
+  hardSyncButton.setTooltip("Hard sync - resets oscillator to sync source\n"
+                            "V1 syncs to V3, V2 syncs to V1, V3 syncs to V2\n"
+                            "V4 syncs to V6, V5 syncs to V4, V6 syncs to V5");
+  hardSyncButton.onClick = [this]() { saveUIToVoice(selectedVoice); };
+  addAndMakeVisible(hardSyncButton);
 }
 
 void BreadbinEditor::selectVoice(int voice) {
@@ -387,6 +411,8 @@ void BreadbinEditor::loadVoiceToUI(int voice) {
   releaseSlider.setValue(settings.release, juce::dontSendNotification);
   panSlider.setValue(settings.pan, juce::dontSendNotification);
   presetSelector.setSelectedId(settings.presetId, juce::dontSendNotification);
+  ringModButton.setToggleState(settings.ringMod, juce::dontSendNotification);
+  hardSyncButton.setToggleState(settings.hardSync, juce::dontSendNotification);
 }
 
 void BreadbinEditor::saveUIToVoice(int voice) {
@@ -413,6 +439,8 @@ void BreadbinEditor::saveUIToVoice(int voice) {
   settings.sustain = static_cast<int>(sustainSlider.getValue());
   settings.release = static_cast<int>(releaseSlider.getValue());
   settings.pan = static_cast<float>(panSlider.getValue());
+  settings.ringMod = ringModButton.getToggleState();
+  settings.hardSync = hardSyncButton.getToggleState();
 
   processor.applyVoiceSettings(voice);
 }
@@ -549,6 +577,12 @@ void BreadbinEditor::resized() {
   controlsRow.removeFromLeft(pad * 2);
   panLabel.setBounds(controlsRow.removeFromLeft(30));
   panSlider.setBounds(controlsRow.removeFromLeft(100));
+
+  // Ring Mod and Hard Sync toggles
+  controlsRow.removeFromLeft(pad);
+  ringModButton.setBounds(controlsRow.removeFromLeft(50));
+  controlsRow.removeFromLeft(pad);
+  hardSyncButton.setBounds(controlsRow.removeFromLeft(50));
 
   bounds.removeFromTop(pad);
 
