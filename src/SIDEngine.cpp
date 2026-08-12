@@ -47,11 +47,15 @@ void SIDEngine::prepare(double sampleRate) {
   // converges to the chip's idle bias. Without this, Vlp/Vhp start at 0
   // and the filter takes ~100ms to charge up, causing a DC surge on startup.
   {
-    short warmupBuf[64];
+    // reSIDfp can emit at most one sample per SID cycle and does not accept a
+    // destination capacity, so the buffer must cover the full cycle batch.
+    constexpr std::size_t warmupBatchCycles = 1000;
+    std::array<short, warmupBatchCycles> warmupBuf{};
     int warmupCycles = static_cast<int>(clockHz * 0.060); // 60ms warmup
     while (warmupCycles > 0) {
-      int batch = std::min(warmupCycles, 1000);
-      sid->clock(static_cast<unsigned int>(batch), warmupBuf);
+      const int batch = std::min(warmupCycles,
+                                 static_cast<int>(warmupBuf.size()));
+      sid->clock(static_cast<unsigned int>(batch), warmupBuf.data());
       warmupCycles -= batch;
     }
   }

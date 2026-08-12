@@ -10,6 +10,7 @@
 #include <ghostmoon/ui/synthwave/Chrome.h>
 #include <ghostmoon/ui/synthwave/Scope.h>
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -115,6 +116,25 @@ void testSIDDirectEngine() {
   }
   std::printf("  Direct SIDEngine peak after noteOn: %.6f\n", maxSample);
   ASSERT_TRUE(maxSample > 0.01f, "Direct SIDEngine produces audio");
+}
+
+void testSIDPrepareAtHighSampleRates() {
+  std::printf("--- SIDEngine High Sample Rate Prepare Test ---\n");
+  std::fflush(stdout);
+
+  constexpr std::array<double, 2> sampleRates{96000.0, 192000.0};
+  for (const double sampleRate : sampleRates) {
+    SIDEngine sid;
+    sid.prepare(sampleRate);
+    sid.noteOn(0, 60, 127);
+
+    bool allFinite = true;
+    for (int sample = 0; sample < 256; ++sample)
+      allFinite = allFinite && std::isfinite(sid.clock());
+
+    std::printf("  %.0f Hz prepare and render completed\n", sampleRate);
+    ASSERT_TRUE(allFinite, "High-rate SID samples remain finite");
+  }
 }
 
 void testProcessorProducesOutput() {
@@ -4117,6 +4137,7 @@ int main(int argc, char *argv[]) {
 
   // Direct SIDEngine tests (known to work, no APVTS dependency)
   testSIDDirectEngine();
+  testSIDPrepareAtHighSampleRates();
   testWaveformsProduceDifferentOutput();
   testChipModels();
   testADSR();
