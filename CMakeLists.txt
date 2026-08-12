@@ -299,15 +299,31 @@ add_test(NAME IntegrationTests COMMAND BreadbinIntegrationTests)
 if(APPLE)
     string(REPLACE ";" "," BREADBIN_EXPECTED_ARCHS_CSV
         "${CMAKE_OSX_ARCHITECTURES}")
-    add_custom_target(Breadbin_MacValidateStandalone
+
+    function(breadbin_add_macos_bundle_validation validation_target bundle_target)
+        add_custom_target(${validation_target}
         COMMAND ${CMAKE_COMMAND}
-            -DBUNDLE_PATH=$<TARGET_BUNDLE_DIR:Breadbin_Standalone>
-            -DBINARY_PATH=$<TARGET_FILE:Breadbin_Standalone>
+            -DBUNDLE_PATH=$<TARGET_BUNDLE_DIR:${bundle_target}>
+            -DBINARY_PATH=$<TARGET_FILE:${bundle_target}>
             -DEXPECTED_ARCHS=${BREADBIN_EXPECTED_ARCHS_CSV}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ValidateMacOSBundle.cmake
-        DEPENDS Breadbin_Standalone
+            DEPENDS ${bundle_target}
         VERBATIM
-    )
+        )
+    endfunction()
+
+    breadbin_add_macos_bundle_validation(
+        Breadbin_MacValidateStandalone Breadbin_Standalone)
+    breadbin_add_macos_bundle_validation(
+        Breadbin_MacValidateVST3 Breadbin_VST3)
+    breadbin_add_macos_bundle_validation(
+        Breadbin_MacValidateAU Breadbin_AU)
+    add_custom_target(Breadbin_MacValidateAll
+        DEPENDS
+            Breadbin_MacValidateStandalone
+            Breadbin_MacValidateVST3
+            Breadbin_MacValidateAU)
+
     add_test(NAME MacBundleRejectsUnexpectedArchitecture
         COMMAND ${CMAKE_COMMAND}
             -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/MacBundleUnexpectedArchTest
