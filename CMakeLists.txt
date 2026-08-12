@@ -345,7 +345,9 @@ if(APPLE)
             RejectsSystemAndEscapedRoots
             StagedCopyFailurePreservesInstalledBundles
             SecondSwapFailureRollsBackInstalledBundles
+            AuBackupFailureRollsBackInstalledBundles
             SnapshotCollisionDoesNotMerge
+            FirstTimeHomeRootCreatesAncestors
             InstallsIntoAllowedTemporaryRoot)
         add_test(NAME MacOSInstall${install_test_case}
             COMMAND ${CMAKE_COMMAND}

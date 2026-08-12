@@ -27,14 +27,30 @@ function(assert_file_equals path expected description)
     endif()
 endfunction()
 
+function(assert_no_transaction_artifacts path description)
+    file(GLOB transaction_artifacts LIST_DIRECTORIES true
+        "${path}/VST3/.Breadbin.vst3.stage-*"
+        "${path}/VST3/.Breadbin.vst3.backup-*"
+        "${path}/Components/.Breadbin.component.stage-*"
+        "${path}/Components/.Breadbin.component.backup-*")
+    if(transaction_artifacts)
+        message(FATAL_ERROR "${description}: ${transaction_artifacts}")
+    endif()
+endfunction()
+
 function(run_installer result output error)
     set(installer_arguments
         -DBREADBIN_STANDALONE_BUNDLE=${standalone_bundle}
         -DBREADBIN_VST3_BUNDLE=${vst3_bundle}
         -DBREADBIN_AU_BUNDLE=${au_bundle}
         -DBREADBIN_RELEASES_DIR=${releases_dir}
-        -DBREADBIN_USER_PLUGIN_ROOT=${plugin_root}
-        -DBREADBIN_ALLOW_TEST_ROOTS=ON)
+        -DBREADBIN_USER_PLUGIN_ROOT=${plugin_root})
+    if(BREADBIN_TEST_USE_EXPECTED_ROOT)
+        list(APPEND installer_arguments
+            -DBREADBIN_EXPECTED_USER_PLUGIN_ROOT=${BREADBIN_EXPECTED_USER_PLUGIN_ROOT})
+    else()
+        list(APPEND installer_arguments -DBREADBIN_ALLOW_TEST_ROOTS=ON)
+    endif()
     if(DEFINED BREADBIN_TEST_FAIL_STAGE_COPY)
         list(APPEND installer_arguments
             -DBREADBIN_TEST_FAIL_STAGE_COPY=${BREADBIN_TEST_FAIL_STAGE_COPY})
@@ -42,6 +58,14 @@ function(run_installer result output error)
     if(DEFINED BREADBIN_TEST_FAIL_SECOND_SWAP)
         list(APPEND installer_arguments
             -DBREADBIN_TEST_FAIL_SECOND_SWAP=${BREADBIN_TEST_FAIL_SECOND_SWAP})
+    endif()
+    if(DEFINED BREADBIN_TEST_FAIL_AU_AFTER_BACKUP)
+        list(APPEND installer_arguments
+            -DBREADBIN_TEST_FAIL_AU_AFTER_BACKUP=${BREADBIN_TEST_FAIL_AU_AFTER_BACKUP})
+    endif()
+    if(DEFINED BREADBIN_TEST_SNAPSHOT_TOKEN)
+        list(APPEND installer_arguments
+            -DBREADBIN_TEST_SNAPSHOT_TOKEN=${BREADBIN_TEST_SNAPSHOT_TOKEN})
     endif()
     execute_process(
         COMMAND "${CMAKE_COMMAND}"
@@ -75,6 +99,13 @@ if(CASE STREQUAL "RejectsSystemAndEscapedRoots")
         message(FATAL_ERROR "System plugin root was accepted")
     endif()
     assert_absent("${releases_dir}" "System root rejection must happen before snapshots")
+
+    set(plugin_root "/private/tmp")
+    run_installer(result output error)
+    if(result EQUAL 0)
+        message(FATAL_ERROR "Temporary root itself was accepted")
+    endif()
+    assert_absent("${releases_dir}" "Temporary root rejection must happen before snapshots")
 
     set(plugin_root "${TEST_ROOT}/plugins/../escaped")
     run_installer(result output error)
@@ -118,6 +149,7 @@ elseif(CASE STREQUAL "StagedCopyFailurePreservesInstalledBundles")
         "VST3 must survive staged-copy failure")
     assert_file_equals("${plugin_root}/Components/Breadbin.component/Contents/MacOS/Breadbin" "au-old"
         "AU must survive staged-copy failure")
+    assert_no_transaction_artifacts("${plugin_root}" "Staged-copy failure must clean transaction artifacts")
 
 elseif(CASE STREQUAL "SecondSwapFailureRollsBackInstalledBundles")
     # Catches mutation: a failure after the VST3 swap leaves new VST3 paired
@@ -133,21 +165,59 @@ elseif(CASE STREQUAL "SecondSwapFailureRollsBackInstalledBundles")
         "VST3 must roll back after later swap failure")
     assert_file_equals("${plugin_root}/Components/Breadbin.component/Contents/MacOS/Breadbin" "au-old"
         "AU must remain after later swap failure")
+    assert_no_transaction_artifacts("${plugin_root}" "Second-swap failure must clean transaction artifacts")
 
-elseif(CASE STREQUAL "SnapshotCollisionDoesNotMerge")
-    # Catches mutation: reusing an existing timestamp directory merges a later
-    # snapshot into prior release evidence.
-    string(TIMESTAMP snapshot_stamp "%Y-%m-%d_%H%M%S")
-    set(existing_snapshot "${releases_dir}/${snapshot_stamp}_macos-arm64")
-    file(MAKE_DIRECTORY "${existing_snapshot}")
-    file(WRITE "${existing_snapshot}/sentinel" "must-not-merge")
+elseif(CASE STREQUAL "AuBackupFailureRollsBackInstalledBundles")
+    # Catches mutation: after moving the old AU to its backup, a staged AU
+    # rename failure must restore both old exact destinations and clean all
+    # hidden stages/backups.
+    make_bundle("${plugin_root}/VST3/Breadbin.vst3" "vst3-old")
+    make_bundle("${plugin_root}/Components/Breadbin.component" "au-old")
+    set(BREADBIN_TEST_FAIL_AU_AFTER_BACKUP ON)
     run_installer(result output error)
     if(result EQUAL 0)
-        message(FATAL_ERROR "Existing snapshot directory was reused")
+        message(FATAL_ERROR "Forced AU post-backup failure unexpectedly installed")
     endif()
-    assert_file_equals("${existing_snapshot}/sentinel" "must-not-merge"
-        "Existing snapshot must remain untouched")
-    assert_absent("${existing_snapshot}/Breadbin.app" "Snapshot collision must not copy app")
+    assert_file_equals("${plugin_root}/VST3/Breadbin.vst3/Contents/MacOS/Breadbin" "vst3-old"
+        "VST3 must roll back after AU backup failure")
+    assert_file_equals("${plugin_root}/Components/Breadbin.component/Contents/MacOS/Breadbin" "au-old"
+        "AU must restore after its backup failure")
+    assert_no_transaction_artifacts("${plugin_root}" "AU backup failure must clean transaction artifacts")
+
+elseif(CASE STREQUAL "SnapshotCollisionDoesNotMerge")
+    # Catches mutation: second-resolution snapshot names make two installs
+    # collide. Unique injected tokens must produce two separate snapshots.
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN "first")
+    run_installer(result output error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "First unique snapshot install failed: ${output}${error}")
+    endif()
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN "second")
+    run_installer(result output error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Second unique snapshot install collided: ${output}${error}")
+    endif()
+    file(GLOB snapshot_dirs LIST_DIRECTORIES true "${releases_dir}/*_macos-arm64")
+    list(LENGTH snapshot_dirs snapshot_count)
+    if(NOT snapshot_count EQUAL 2)
+        message(FATAL_ERROR "Expected two unique snapshots, found: ${snapshot_dirs}")
+    endif()
+
+elseif(CASE STREQUAL "FirstTimeHomeRootCreatesAncestors")
+    # Catches mutation: requiring the immediate Plug-Ins parent to exist
+    # breaks a valid first-time HOME-relative install.
+    set(fake_home "${TEST_ROOT}/fake-home")
+    set(plugin_root "${fake_home}/Library/Audio/Plug-Ins")
+    set(BREADBIN_EXPECTED_USER_PLUGIN_ROOT "${plugin_root}")
+    set(BREADBIN_TEST_USE_EXPECTED_ROOT ON)
+    run_installer(result output error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "First-time HOME root install failed: ${output}${error}")
+    endif()
+    assert_file_equals("${plugin_root}/VST3/Breadbin.vst3/Contents/MacOS/Breadbin" "vst3-new"
+        "First-time home root must create VST3 ancestors")
+    assert_file_equals("${plugin_root}/Components/Breadbin.component/Contents/MacOS/Breadbin" "au-new"
+        "First-time home root must create AU ancestors")
 
 elseif(CASE STREQUAL "InstallsIntoAllowedTemporaryRoot")
     # Catches mutation: an overly broad cleanup removes unrelated siblings or
@@ -168,6 +238,7 @@ elseif(CASE STREQUAL "InstallsIntoAllowedTemporaryRoot")
         "Unrelated VST3 sibling preserved")
     assert_file_equals("${plugin_root}/Components/Unrelated.component/sentinel" "keep"
         "Unrelated AU sibling preserved")
+    assert_no_transaction_artifacts("${plugin_root}" "Successful install must remove transaction artifacts")
 else()
     message(FATAL_ERROR "Unknown CASE: ${CASE}")
 endif()
