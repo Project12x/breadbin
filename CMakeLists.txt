@@ -1,6 +1,16 @@
 cmake_minimum_required(VERSION 3.22)
 project(Breadbin VERSION 1.0.0 LANGUAGES C CXX)
 
+if(APPLE)
+    if("$ENV{HOME}" STREQUAL "")
+        message(FATAL_ERROR
+            "HOME is required to configure the user-local macOS plugin install root")
+    endif()
+    file(REAL_PATH "$ENV{HOME}" BREADBIN_CONFIGURED_HOME)
+    set(BREADBIN_CONFIGURED_USER_PLUGIN_ROOT
+        "${BREADBIN_CONFIGURED_HOME}/Library/Audio/Plug-Ins")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -331,6 +341,27 @@ if(APPLE)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/ValidateMacOSBundleUnexpectedArchitecture.cmake
     )
 
+    foreach(install_test_case
+            RejectsSystemAndEscapedRoots
+            StagedCopyFailurePreservesInstalledBundles
+            SecondSwapFailureRollsBackInstalledBundles
+            SnapshotCollisionDoesNotMerge
+            InstallsIntoAllowedTemporaryRoot)
+        add_test(NAME MacOSInstall${install_test_case}
+            COMMAND ${CMAKE_COMMAND}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/MacOSInstall${install_test_case}Test
+                -DINSTALLER_PATH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallMacOSBundles.cmake
+                -DCASE=${install_test_case}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/InstallMacOSBundles.cmake
+        )
+    endforeach()
+    add_test(NAME MacOSConfigurationRejectsEmptyHome
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/MacOSConfigurationRejectsEmptyHomeTest
+            -DSOURCE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/ConfigureMacOSWithoutHome.cmake
+    )
+
     install(CODE "
         set(BREADBIN_STANDALONE_BUNDLE
             \"$<TARGET_BUNDLE_DIR:Breadbin_Standalone>\")
@@ -340,7 +371,9 @@ if(APPLE)
             \"$<TARGET_BUNDLE_DIR:Breadbin_AU>\")
         set(BREADBIN_RELEASES_DIR \"${CMAKE_CURRENT_SOURCE_DIR}/releases\")
         set(BREADBIN_USER_PLUGIN_ROOT
-            \"$ENV{HOME}/Library/Audio/Plug-Ins\")
+            \"${BREADBIN_CONFIGURED_USER_PLUGIN_ROOT}\")
+        set(BREADBIN_EXPECTED_USER_PLUGIN_ROOT
+            \"${BREADBIN_CONFIGURED_USER_PLUGIN_ROOT}\")
         include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallMacOSBundles.cmake\")
     " COMPONENT BreadbinMacLocal)
 endif()
