@@ -56,14 +56,40 @@ A JUCE 9 VST3/Standalone synthesizer using reSIDfp for cycle-accurate SID chip e
 
 ## Building
 
+### Windows
+
 ```bash
 cmake -B build
 cmake --build build --config Release
 ```
 
-### Test
+### macOS arm64
+
+```bash
+cmake --preset macos-arm64
+cmake --build --preset macos-arm64-standalone --parallel
+cmake --build --preset macos-arm64-all --parallel
+cmake --build build/macos-arm64 --target Breadbin_MacValidateAll --parallel
+cmake --install build/macos-arm64 --component BreadbinMacLocal
+```
+
+The install command preserves Standalone, VST3, and AU bundles under `releases/`
+and installs the plugins in the current user's macOS audio plug-in folders. See
+[HOWTO.md](HOWTO.md) for prerequisites, output paths, tests, AU validation, and
+host rescans. The Universal preset is configured for Stage 2 but remains unverified.
+
+### Tests
+
+Windows:
+
 ```bash
 ctest --test-dir build -C Release
+```
+
+macOS arm64:
+
+```bash
+ctest --test-dir build/macos-arm64 -R '^(LFOTests|IntegrationTests)$' --output-on-failure
 ```
 
 ## Dependencies

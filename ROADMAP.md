@@ -129,16 +129,19 @@
 ### Release Engineering
 
 - [x] AGPLv3 distribution choice — JUCE uses AGPLv3; the GPL-2.0-or-later SID engine uses its GPLv3-or-later option; source and attribution record in `LICENSE.md` / `THIRD_PARTY_LICENSES.md`
-- [ ] DAW compatibility testing (Reaper, Ableton, FL Studio, Bitwig)
-- [ ] macOS build (AU + VST3 format)
+- [ ] DAW compatibility testing (REAPER and FL Studio macOS checks pending manual confirmation; Ableton and Bitwig not tested)
+- [ ] macOS arm64 build (Standalone + AU + VST3) — automated exact-arm64 validation passes; external-audio and host confirmation still pending
+- [ ] macOS Universal build — preset configured, build and runtime unverified (Stage 2)
 - [x] Factory preset pack (77 global presets, 37 voice presets, categorized submenus)
 - [ ] Hard sync audibility study (per-voice pitch offset / cross-SID sync for C64-accurate behavior)
 - [ ] Ring mod audibility study (voice frequency relationships for proper inharmonic sidebands)
 - [ ] User documentation / manual
 - [ ] Marketing assets (screenshots, demo audio, demo video)
 - [ ] Code signing (Microsoft Trusted Signing)
+- [ ] Developer ID signing (macOS Stage 2)
 - [ ] Windows installer (Inno Setup)
-- [ ] macOS installer + Apple notarization
+- [ ] macOS installer (Stage 2)
+- [ ] Apple notarization (macOS Stage 2)
 - [ ] GitHub Actions CI/CD for cross-platform builds
 
 ### Cancelled

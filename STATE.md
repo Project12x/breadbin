@@ -140,18 +140,28 @@ Feature-complete. In UI-polish and release-engineering phase toward 1.0.
 
 - **Windows VST3**: Building
 - **Windows Standalone**: Building (ASIO)
-- **macOS**: Not tested
+- **macOS arm64 Standalone**: Builds and passes exact-arm64 bundle validation. User-confirmed working and seemingly fully functional for tested local functions; external audio-device test is **Pending manual confirmation**.
+- **macOS arm64 VST3**: Builds and passes exact-arm64 bundle validation; installed at `~/Library/Audio/Plug-Ins/VST3/Breadbin.vst3`.
+- **macOS arm64 Audio Unit**: Builds and passes exact-arm64 bundle validation; installed at `~/Library/Audio/Plug-Ins/Components/Breadbin.component`. `auval -v aumu Bred Estw` passes its full render sweep from 11.025 through 192 kHz after AudioComponentRegistrar rediscovery/restart. The integration suite covers the fixed 96/192 kHz SID-prepare overflow regression. Rescan or restart after replacing the bundle if a host sees stale registration.
+- **REAPER (macOS VST3/AU)**: **Pending manual confirmation**.
+- **FL Studio (macOS VST3)**: **Pending manual confirmation**.
+- **macOS Universal**: Configured but unverified. Developer ID signing, notarization, and installer work remain Stage 2.
 - **Linux**: Not tested
+
+Stage 1 is not complete until the pending external-audio and host checks are confirmed.
 
 ## Test Suites
 
 | Suite | Tests | Status |
 |-------|-------|--------|
-| BreadbinLFOTests | 484 | Pass |
-| BreadbinMutationTests | 18 mutations (17 killed) | 5.6% survival |
-| BreadbinIntegrationTests | 497 | Pass |
+| LFOTests | 484 | Pass (1/1 CTest) |
+| IntegrationTests | 504 | Pass (1/1 CTest), including SID prepare/render at 96 and 192 kHz |
+| MutationTests | 18 mutations (17 killed) | Accepted baseline: 1 triangle survivor, 5.6%; executable exits 1 by design |
+| MacBundleRejectsUnexpectedArchitecture | 1 CTest | Pass; exact-architecture regression |
+| macOS installer/configuration safety | 11 CTests | Pass (11/11) |
 
-Run: `ctest --test-dir build -C Release`
+macOS arm64 LFO and integration total: 2/2 CTests pass. All three generated
+Standalone/VST3/AU bundles pass exact `arm64` validation.
 
 ## Performance Baseline
 
