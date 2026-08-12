@@ -47,12 +47,26 @@ CPMAddPackage(
     DOWNLOAD_ONLY YES
 )
 
-set(GHOSTMOON_OSS_DIR "C:/Users/estee/Desktop/My Stuff/Code/Antigravity/ghostmoongpl"
+get_filename_component(BREADBIN_DEFAULT_GHOSTMOON_OSS_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ghostmoongpl" ABSOLUTE)
+set(GHOSTMOON_OSS_DIR "${BREADBIN_DEFAULT_GHOSTMOON_OSS_DIR}"
     CACHE PATH "Path to the ghostmoon-oss repo")
+if(NOT EXISTS "${GHOSTMOON_OSS_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "GHOSTMOON_OSS_DIR must contain ghostmoon-oss CMakeLists.txt: ${GHOSTMOON_OSS_DIR}")
+endif()
 add_subdirectory("${GHOSTMOON_OSS_DIR}" "${CMAKE_BINARY_DIR}/ghostmoon_oss-build")
 
-set(GHOSTMOON_TOOLS_INCLUDE_DIR "C:/Users/estee/Desktop/My Stuff/Code/Antigravity/ghostmoon/tools/include"
+get_filename_component(BREADBIN_DEFAULT_GHOSTMOON_TOOLS_INCLUDE_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../ghostmoon/tools/include" ABSOLUTE)
+set(GHOSTMOON_TOOLS_INCLUDE_DIR
+    "${BREADBIN_DEFAULT_GHOSTMOON_TOOLS_INCLUDE_DIR}"
     CACHE PATH "Path to ghostmoon profiling/test tool headers")
+if(NOT EXISTS
+   "${GHOSTMOON_TOOLS_INCLUDE_DIR}/ghostmoon_tools/CpuProfileHarness.h")
+    message(FATAL_ERROR
+        "GHOSTMOON_TOOLS_INCLUDE_DIR must contain ghostmoon_tools/CpuProfileHarness.h: ${GHOSTMOON_TOOLS_INCLUDE_DIR}")
+endif()
 
 # Collect reSIDfp source files
 set(RESIDFP_DIR "${libsidplayfp_SOURCE_DIR}/src/builders/residfp-builder/residfp")
@@ -138,6 +152,11 @@ juce_add_binary_data(BreadbinAssets
         assets/popup_grid.png
 )
 
+set(BREADBIN_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND BREADBIN_FORMATS AU)
+endif()
+
 juce_add_plugin(Breadbin
     COMPANY_NAME "Eric Steenwerth"
     IS_SYNTH TRUE
@@ -145,7 +164,7 @@ juce_add_plugin(Breadbin
     NEEDS_MIDI_OUTPUT FALSE
     PLUGIN_MANUFACTURER_CODE Estw
     PLUGIN_CODE Bred
-    FORMATS VST3 Standalone
+    FORMATS ${BREADBIN_FORMATS}
     BUNDLE_ID "com.ericsteenwerth.breadbin"
     PRODUCT_NAME "Breadbin"
     DESCRIPTION "C64 Dual SID Synthesizer"
@@ -168,12 +187,6 @@ target_include_directories(Breadbin PRIVATE
     src
 )
 
-# ASIO support (Windows standalone). JUCE 9 bundles the required ASIO SDK headers,
-# so an external Steinberg SDK installation is no longer necessary.
-if(WIN32)
-    target_compile_definitions(Breadbin PUBLIC JUCE_ASIO=1)
-endif()
-
 target_compile_definitions(Breadbin PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -183,9 +196,14 @@ target_compile_definitions(Breadbin PUBLIC
     JUCE_PLUGINHOST_AU=0
     # HarfBuzz fix for SDK 26100
     HB_MUTEX_IMPL_STD_MUTEX=1
-    # Windows socket fix
-    WIN32
 )
+
+if(WIN32)
+    target_compile_definitions(Breadbin PUBLIC
+        JUCE_ASIO=1
+        WIN32
+    )
+endif()
 
 # HAVE_CONFIG_H only for libsidplayfp sources (not JUCE, which has its own pnglib config.h)
 set_source_files_properties(${SIDPLAYFP_SOURCES}
@@ -263,8 +281,10 @@ target_compile_definitions(BreadbinIntegrationTests PRIVATE
     JUCE_PLUGINHOST_LV2=0
     JUCE_PLUGINHOST_AU=0
     HB_MUTEX_IMPL_STD_MUTEX=1
-    WIN32
 )
+if(WIN32)
+    target_compile_definitions(BreadbinIntegrationTests PRIVATE WIN32)
+endif()
 target_compile_features(BreadbinIntegrationTests PRIVATE cxx_std_20)
 # HAVE_CONFIG_H scoped to sidplayfp sources only (already set via set_source_files_properties above)
 if(MSVC)
@@ -275,4 +295,3 @@ enable_testing()
 add_test(NAME LFOTests COMMAND BreadbinLFOTests)
 add_test(NAME MutationTests COMMAND BreadbinMutationTests)
 add_test(NAME IntegrationTests COMMAND BreadbinIntegrationTests)
-

@@ -1,0 +1,68 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 22,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "macos-base",
+      "hidden": true,
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
+      "name": "macos-arm64",
+      "displayName": "macOS arm64 Release",
+      "inherits": "macos-base",
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64"
+      }
+    },
+    {
+      "name": "macos-universal",
+      "displayName": "macOS Universal Release (Stage 2)",
+      "inherits": "macos-base",
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "macos-arm64-standalone",
+      "configurePreset": "macos-arm64",
+      "targets": [
+        "BreadbinLFOTests",
+        "BreadbinMutationTests",
+        "BreadbinIntegrationTests",
+        "Breadbin_Standalone"
+      ]
+    },
+    {
+      "name": "macos-arm64-all",
+      "configurePreset": "macos-arm64",
+      "targets": [
+        "BreadbinLFOTests",
+        "BreadbinMutationTests",
+        "BreadbinIntegrationTests",
+        "Breadbin_All"
+      ]
+    },
+    {
+      "name": "macos-universal-all",
+      "configurePreset": "macos-universal",
+      "targets": ["Breadbin_All"]
+    }
+  ]
+}
