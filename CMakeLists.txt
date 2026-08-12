@@ -351,6 +351,8 @@ if(APPLE)
             RejectsUnsafeReleaseRoots
             SnapshotCollisionRetriesWithSequence
             FirstTimeHomeRootCreatesAncestors
+            ConcurrentInstallsKeepPluginPairConsistent
+            TransactionLockTimeoutPreservesInstalledBundles
             InstallsIntoAllowedTemporaryRoot)
         add_test(NAME MacOSInstall${install_test_case}
             COMMAND ${CMAKE_COMMAND}

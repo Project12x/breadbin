@@ -36,6 +36,13 @@ function(assert_no_transaction_artifacts path description)
     if(transaction_artifacts)
         message(FATAL_ERROR "${description}: ${transaction_artifacts}")
     endif()
+    foreach(test_control
+            .BreadbinMacLocal.test-after-vst3
+            .BreadbinMacLocal.test-continue-after-vst3
+            .BreadbinMacLocal.test-after-au
+            .BreadbinMacLocal.test-ack-after-au)
+        assert_absent("${path}/${test_control}" "${description} test control")
+    endforeach()
 endfunction()
 
 function(assert_no_snapshot_or_lock path description)
@@ -94,6 +101,91 @@ function(run_installer result output error)
     set(${result} "${result_value}" PARENT_SCOPE)
     set(${output} "${output_value}" PARENT_SCOPE)
     set(${error} "${error_value}" PARENT_SCOPE)
+endfunction()
+
+function(run_concurrent_installers source_root_a source_root_b checkout_a checkout_b
+        result_a_var result_b_var output_a_var output_b_var)
+    set(runner "${TEST_ROOT}/run-concurrent-installs.sh")
+    set(result_a_file "${TEST_ROOT}/result-a")
+    set(result_b_file "${TEST_ROOT}/result-b")
+    set(output_a_file "${TEST_ROOT}/output-a")
+    set(output_b_file "${TEST_ROOT}/output-b")
+    set(after_vst3_marker "${plugin_root}/.BreadbinMacLocal.test-after-vst3")
+    set(continue_after_vst3 "${plugin_root}/.BreadbinMacLocal.test-continue-after-vst3")
+    set(after_au_marker "${plugin_root}/.BreadbinMacLocal.test-after-au")
+    set(ack_after_au "${plugin_root}/.BreadbinMacLocal.test-ack-after-au")
+    file(WRITE "${runner}" "#!/bin/sh\nset -u\n")
+    foreach(label a b)
+        if(label STREQUAL "a")
+            set(source_root "${source_root_a}")
+            set(child_checkout "${checkout_a}")
+        else()
+            set(source_root "${source_root_b}")
+            set(child_checkout "${checkout_b}")
+        endif()
+        string(CONCAT child_command
+            "\"${CMAKE_COMMAND}\" "
+            "\"-DBREADBIN_STANDALONE_BUNDLE=${source_root}/Breadbin.app\" "
+            "\"-DBREADBIN_VST3_BUNDLE=${source_root}/Breadbin.vst3\" "
+            "\"-DBREADBIN_AU_BUNDLE=${source_root}/Breadbin.component\" "
+            "\"-DBREADBIN_RELEASES_DIR=${child_checkout}/releases\" "
+            "\"-DBREADBIN_USER_PLUGIN_ROOT=${plugin_root}\" "
+            "-DBREADBIN_ALLOW_TEST_ROOTS=ON ")
+        if(label STREQUAL "a")
+            string(APPEND child_command "-DBREADBIN_TEST_PAUSE_AFTER_VST3=ON ")
+        else()
+            string(APPEND child_command "-DBREADBIN_TEST_SIGNAL_AFTER_AU=ON ")
+        endif()
+        string(APPEND child_command
+            "-P \"${child_checkout}/InstallMacOSBundles.cmake\" "
+            "> \"${TEST_ROOT}/output-${label}\" 2>&1 &\n"
+            "pid_${label}=$!\n")
+        if(label STREQUAL "a")
+            file(APPEND "${runner}" "${child_command}")
+        else()
+            set(child_b_command "${child_command}")
+        endif()
+    endforeach()
+    file(APPEND "${runner}"
+        "wait_for_file() {\n"
+        "  wait_path=$1\n"
+        "  wait_count=0\n"
+        "  while test ! -e \"$wait_path\"; do\n"
+        "    wait_count=$((wait_count + 1))\n"
+        "    test \"$wait_count\" -lt 100 || return 1\n"
+        "    /bin/sleep 0.02\n"
+        "  done\n"
+        "}\n"
+        "wait_for_file \"${after_vst3_marker}\" || exit 91\n"
+        "${child_b_command}"
+        "b_finished_while_a_paused=0\n"
+        "if wait_for_file \"${after_au_marker}\"; then\n"
+        "  b_finished_while_a_paused=1\n"
+        "  /usr/bin/touch \"${ack_after_au}\"\n"
+        "fi\n"
+        "/usr/bin/touch \"${continue_after_vst3}\"\n"
+        "if test \"$b_finished_while_a_paused\" -eq 0; then\n"
+        "  wait_for_file \"${after_au_marker}\" || exit 92\n"
+        "  /usr/bin/touch \"${ack_after_au}\"\n"
+        "fi\n"
+        "wait $pid_a\n"
+        "result_a=$?\n"
+        "wait $pid_b\n"
+        "result_b=$?\n"
+        "printf '%s' \"$result_a\" > \"${result_a_file}\"\n"
+        "printf '%s' \"$result_b\" > \"${result_b_file}\"\n")
+    execute_process(COMMAND /bin/sh "${runner}" RESULT_VARIABLE runner_result)
+    if(NOT runner_result EQUAL 0)
+        message(FATAL_ERROR "Concurrent installer runner failed: ${runner_result}")
+    endif()
+    file(READ "${result_a_file}" result_a)
+    file(READ "${result_b_file}" result_b)
+    file(READ "${output_a_file}" output_a)
+    file(READ "${output_b_file}" output_b)
+    set(${result_a_var} "${result_a}" PARENT_SCOPE)
+    set(${result_b_var} "${result_b}" PARENT_SCOPE)
+    set(${output_a_var} "${output_a}" PARENT_SCOPE)
+    set(${output_b_var} "${output_b}" PARENT_SCOPE)
 endfunction()
 
 file(REMOVE_RECURSE "${TEST_ROOT}")
@@ -400,6 +492,107 @@ elseif(CASE STREQUAL "FirstTimeHomeRootCreatesAncestors")
         "First-time home root must create VST3 ancestors")
     assert_file_equals("${plugin_root}/Components/Breadbin.component/Contents/MacOS/Breadbin" "au-new"
         "First-time home root must create AU ancestors")
+
+elseif(CASE STREQUAL "ConcurrentInstallsKeepPluginPairConsistent")
+    # Catches mutation: omitting the user-plugin-root transaction lock allows
+    # two successful installs from separate release roots to leave mixed A/B
+    # VST3 and AU destinations.
+    set(source_a "${TEST_ROOT}/sources-a")
+    set(source_b "${TEST_ROOT}/sources-b")
+    make_bundle("${source_a}/Breadbin.app" "standalone-a")
+    make_bundle("${source_a}/Breadbin.vst3" "vst3-a")
+    make_bundle("${source_a}/Breadbin.component" "au-a")
+    make_bundle("${source_b}/Breadbin.app" "standalone-b")
+    make_bundle("${source_b}/Breadbin.vst3" "vst3-b")
+    make_bundle("${source_b}/Breadbin.component" "au-b")
+    set(checkout_a "${TEST_ROOT}/checkout-a")
+    set(checkout_b "${TEST_ROOT}/checkout-b")
+    file(MAKE_DIRECTORY "${checkout_a}" "${checkout_b}")
+    file(COPY_FILE "${INSTALLER_PATH}" "${checkout_a}/InstallMacOSBundles.cmake")
+    file(COPY_FILE "${INSTALLER_PATH}" "${checkout_b}/InstallMacOSBundles.cmake")
+    if(DEFINED BREADBIN_CONCURRENCY_ATTEMPTS)
+        set(concurrency_attempts "${BREADBIN_CONCURRENCY_ATTEMPTS}")
+    else()
+        set(concurrency_attempts 1)
+    endif()
+    foreach(attempt RANGE 1 ${concurrency_attempts})
+        file(REMOVE_RECURSE "${checkout_a}/releases" "${checkout_b}/releases")
+        run_concurrent_installers("${source_a}" "${source_b}" "${checkout_a}" "${checkout_b}"
+            result_a result_b output_a output_b)
+        if(NOT result_a EQUAL 0 OR NOT result_b EQUAL 0)
+            message(FATAL_ERROR
+                "Concurrent installer child failed on attempt ${attempt}: "
+                "A=${result_a}: ${output_a}; B=${result_b}: ${output_b}")
+        endif()
+        file(READ "${plugin_root}/VST3/Breadbin.vst3/Contents/MacOS/Breadbin" vst3_marker)
+        file(READ "${plugin_root}/Components/Breadbin.component/Contents/MacOS/Breadbin" au_marker)
+        if(NOT ((vst3_marker STREQUAL "vst3-a" AND au_marker STREQUAL "au-a")
+                OR (vst3_marker STREQUAL "vst3-b" AND au_marker STREQUAL "au-b")))
+            message(FATAL_ERROR
+                "Concurrent installs left a mixed pair on attempt ${attempt}: "
+                "VST3=${vst3_marker}, AU=${au_marker}")
+        endif()
+        assert_no_transaction_artifacts("${plugin_root}"
+            "Concurrent installs must clean transaction artifacts")
+    endforeach()
+
+elseif(CASE STREQUAL "TransactionLockTimeoutPreservesInstalledBundles")
+    # Catches mutation: waiting indefinitely or continuing without the
+    # user-plugin-root lock can replace live bundles while another transaction
+    # owns that shared-root critical section.
+    make_bundle("${plugin_root}/VST3/Breadbin.vst3" "vst3-old")
+    make_bundle("${plugin_root}/Components/Breadbin.component" "au-old")
+    set(lock_path "${plugin_root}/.BreadbinMacLocal.install.lock")
+    set(lock_ready "${TEST_ROOT}/lock-ready")
+    set(lock_holder "${TEST_ROOT}/hold-install-lock.cmake")
+    set(lock_runner "${TEST_ROOT}/run-lock-timeout.sh")
+    set(lock_result_file "${TEST_ROOT}/lock-timeout-result")
+    set(lock_output_file "${TEST_ROOT}/lock-timeout-output")
+    file(WRITE "${lock_holder}"
+        "file(LOCK \"${lock_path}\" GUARD PROCESS TIMEOUT 1 RESULT_VARIABLE lock_result)\n"
+        "if(NOT lock_result STREQUAL \"0\")\n"
+        "  message(FATAL_ERROR \"Could not hold test lock: \${lock_result}\")\n"
+        "endif()\n"
+        "file(TOUCH \"${lock_ready}\")\n"
+        "execute_process(COMMAND \"${CMAKE_COMMAND}\" -E sleep 4)\n")
+    file(WRITE "${lock_runner}"
+        "#!/bin/sh\nset -u\n"
+        "\"${CMAKE_COMMAND}\" -P \"${lock_holder}\" > \"${TEST_ROOT}/lock-holder-output\" 2>&1 &\n"
+        "holder_pid=$!\n"
+        "wait_count=0\n"
+        "while test ! -e \"${lock_ready}\"; do\n"
+        "  wait_count=$((wait_count + 1))\n"
+        "  test \"$wait_count\" -lt 100 || exit 93\n"
+        "  /bin/sleep 0.02\n"
+        "done\n"
+        "\"${CMAKE_COMMAND}\" "
+        "\"-DBREADBIN_STANDALONE_BUNDLE=${standalone_bundle}\" "
+        "\"-DBREADBIN_VST3_BUNDLE=${vst3_bundle}\" "
+        "\"-DBREADBIN_AU_BUNDLE=${au_bundle}\" "
+        "\"-DBREADBIN_RELEASES_DIR=${releases_dir}\" "
+        "\"-DBREADBIN_USER_PLUGIN_ROOT=${plugin_root}\" "
+        "-DBREADBIN_ALLOW_TEST_ROOTS=ON "
+        "-DBREADBIN_TEST_PLUGIN_LOCK_TIMEOUT=1 "
+        "-P \"${INSTALLER_PATH}\" > \"${lock_output_file}\" 2>&1\n"
+        "install_result=$?\n"
+        "printf '%s' \"$install_result\" > \"${lock_result_file}\"\n"
+        "wait $holder_pid\n")
+    execute_process(COMMAND /bin/sh "${lock_runner}" RESULT_VARIABLE runner_result)
+    if(NOT runner_result EQUAL 0)
+        message(FATAL_ERROR "Lock-timeout runner failed: ${runner_result}")
+    endif()
+    file(READ "${lock_result_file}" lock_install_result)
+    file(READ "${lock_output_file}" lock_install_output)
+    if(lock_install_result EQUAL 0)
+        message(FATAL_ERROR
+            "Install waited past its configured lock timeout and replaced live bundles: ${lock_install_output}")
+    endif()
+    assert_file_equals("${plugin_root}/VST3/Breadbin.vst3/Contents/MacOS/Breadbin" "vst3-old"
+        "VST3 must survive transaction-lock timeout")
+    assert_file_equals("${plugin_root}/Components/Breadbin.component/Contents/MacOS/Breadbin" "au-old"
+        "AU must survive transaction-lock timeout")
+    assert_no_transaction_artifacts("${plugin_root}"
+        "Transaction-lock timeout must leave no transaction artifacts")
 
 elseif(CASE STREQUAL "InstallsIntoAllowedTemporaryRoot")
     # Catches mutation: an overly broad cleanup removes unrelated siblings or

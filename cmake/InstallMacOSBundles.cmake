@@ -97,6 +97,22 @@ function(breadbin_cleanup_transaction)
     endforeach()
 endfunction()
 
+function(breadbin_test_signal_and_wait marker_name continue_name result_var)
+    set(marker_path "${resolved_plugin_root}/${marker_name}")
+    set(continue_path "${resolved_plugin_root}/${continue_name}")
+    file(TOUCH "${marker_path}")
+    set(wait_succeeded FALSE)
+    foreach(wait_attempt RANGE 1 200)
+        if(EXISTS "${continue_path}")
+            set(wait_succeeded TRUE)
+            break()
+        endif()
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 0.05)
+    endforeach()
+    file(REMOVE "${marker_path}" "${continue_path}")
+    set(${result_var} "${wait_succeeded}" PARENT_SCOPE)
+endfunction()
+
 function(breadbin_resolve_creatable_path input_path result_var)
     cmake_path(SET normalized_path NORMALIZE "${input_path}")
     set(existing_ancestor "${normalized_path}")
@@ -190,10 +206,22 @@ if(DEFINED BREADBIN_TEST_SNAPSHOT_STAMP
    AND NOT "${BREADBIN_TEST_SNAPSHOT_STAMP}" STREQUAL "")
     set(has_fixed_snapshot_stamp TRUE)
 endif()
+set(plugin_lock_timeout 10)
+set(has_test_plugin_lock_timeout FALSE)
+if(DEFINED BREADBIN_TEST_PLUGIN_LOCK_TIMEOUT
+   AND NOT "${BREADBIN_TEST_PLUGIN_LOCK_TIMEOUT}" STREQUAL "")
+    set(has_test_plugin_lock_timeout TRUE)
+    if(NOT "${BREADBIN_TEST_PLUGIN_LOCK_TIMEOUT}" MATCHES "^[0-9]+$")
+        message(FATAL_ERROR "Cannot install: test plug-in lock timeout must be a non-negative integer")
+    endif()
+    set(plugin_lock_timeout "${BREADBIN_TEST_PLUGIN_LOCK_TIMEOUT}")
+endif()
 
 if((BREADBIN_TEST_FAIL_STAGE_COPY OR BREADBIN_TEST_FAIL_SECOND_SWAP
     OR BREADBIN_TEST_FAIL_AU_AFTER_BACKUP OR has_fixed_snapshot_token
-    OR has_snapshot_token_sequence OR has_fixed_snapshot_stamp)
+    OR has_snapshot_token_sequence OR has_fixed_snapshot_stamp
+    OR BREADBIN_TEST_PAUSE_AFTER_VST3 OR BREADBIN_TEST_SIGNAL_AFTER_AU
+    OR has_test_plugin_lock_timeout)
    AND NOT BREADBIN_ALLOW_TEST_ROOTS)
     message(FATAL_ERROR "Cannot install: test failure injection requires BREADBIN_ALLOW_TEST_ROOTS")
 endif()
@@ -294,6 +322,15 @@ if(IS_SYMLINK "${vst3_destination}" OR IS_SYMLINK "${au_destination}")
     message(FATAL_ERROR "Cannot install: existing Breadbin destinations must not be symlinks")
 endif()
 
+set(plugin_transaction_lock
+    "${resolved_plugin_root}/.BreadbinMacLocal.install.lock")
+file(LOCK "${plugin_transaction_lock}"
+    GUARD PROCESS TIMEOUT ${plugin_lock_timeout} RESULT_VARIABLE plugin_lock_result)
+if(NOT plugin_lock_result STREQUAL "0")
+    message(FATAL_ERROR
+        "Cannot install: failed to acquire user plug-in transaction lock: ${plugin_lock_result}")
+endif()
+
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef transaction_token)
 set(vst3_stage "${vst3_dir}/.Breadbin.vst3.stage-${transaction_token}")
 set(au_stage "${au_dir}/.Breadbin.component.stage-${transaction_token}")
@@ -330,6 +367,17 @@ if(BREADBIN_TEST_FAIL_SECOND_SWAP)
     breadbin_cleanup_transaction(${transaction_paths})
     message(FATAL_ERROR "Cannot install: forced second-swap failure")
 endif()
+if(BREADBIN_TEST_PAUSE_AFTER_VST3)
+    breadbin_test_signal_and_wait(
+        ".BreadbinMacLocal.test-after-vst3"
+        ".BreadbinMacLocal.test-continue-after-vst3"
+        test_pause_succeeded)
+    if(NOT test_pause_succeeded)
+        breadbin_restore_bundle("${vst3_destination}" "${vst3_backup}" "${vst3_had_original}")
+        breadbin_cleanup_transaction(${transaction_paths})
+        message(FATAL_ERROR "Cannot install: timed out waiting for test continuation after VST3 swap")
+    endif()
+endif()
 
 breadbin_swap_bundle("${au_stage}" "${au_destination}" "${au_backup}" "AU"
     au_swap_succeeded au_had_original au_old_moved)
@@ -340,6 +388,18 @@ if(NOT au_swap_succeeded)
     breadbin_restore_bundle("${vst3_destination}" "${vst3_backup}" "${vst3_had_original}")
     breadbin_cleanup_transaction(${transaction_paths})
     message(FATAL_ERROR "Cannot install: failed to replace ${au_destination}")
+endif()
+if(BREADBIN_TEST_SIGNAL_AFTER_AU)
+    breadbin_test_signal_and_wait(
+        ".BreadbinMacLocal.test-after-au"
+        ".BreadbinMacLocal.test-ack-after-au"
+        test_signal_succeeded)
+    if(NOT test_signal_succeeded)
+        breadbin_restore_bundle("${au_destination}" "${au_backup}" "${au_had_original}")
+        breadbin_restore_bundle("${vst3_destination}" "${vst3_backup}" "${vst3_had_original}")
+        breadbin_cleanup_transaction(${transaction_paths})
+        message(FATAL_ERROR "Cannot install: timed out waiting for test acknowledgement after AU swap")
+    endif()
 endif()
 
 breadbin_cleanup_transaction(${transaction_paths})
