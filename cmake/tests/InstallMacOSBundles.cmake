@@ -38,6 +38,14 @@ function(assert_no_transaction_artifacts path description)
     endif()
 endfunction()
 
+function(assert_no_snapshot_or_lock path description)
+    assert_absent("${path}/.BreadbinMacLocal.snapshot.lock" "${description} lock")
+    file(GLOB snapshots LIST_DIRECTORIES true "${path}/*_macos-arm64")
+    if(snapshots)
+        message(FATAL_ERROR "${description} snapshots: ${snapshots}")
+    endif()
+endfunction()
+
 function(run_installer result output error)
     set(installer_arguments
         -DBREADBIN_STANDALONE_BUNDLE=${standalone_bundle}
@@ -47,7 +55,8 @@ function(run_installer result output error)
         -DBREADBIN_USER_PLUGIN_ROOT=${plugin_root})
     if(BREADBIN_TEST_USE_EXPECTED_ROOT)
         list(APPEND installer_arguments
-            -DBREADBIN_EXPECTED_USER_PLUGIN_ROOT=${BREADBIN_EXPECTED_USER_PLUGIN_ROOT})
+            -DBREADBIN_EXPECTED_USER_PLUGIN_ROOT=${BREADBIN_EXPECTED_USER_PLUGIN_ROOT}
+            -DBREADBIN_EXPECTED_RELEASES_DIR=${BREADBIN_EXPECTED_RELEASES_DIR})
     else()
         list(APPEND installer_arguments -DBREADBIN_ALLOW_TEST_ROOTS=ON)
     endif()
@@ -66,6 +75,14 @@ function(run_installer result output error)
     if(DEFINED BREADBIN_TEST_SNAPSHOT_TOKEN)
         list(APPEND installer_arguments
             -DBREADBIN_TEST_SNAPSHOT_TOKEN=${BREADBIN_TEST_SNAPSHOT_TOKEN})
+    endif()
+    if(DEFINED BREADBIN_TEST_SNAPSHOT_TOKEN_SEQUENCE)
+        list(APPEND installer_arguments
+            -DBREADBIN_TEST_SNAPSHOT_TOKEN_SEQUENCE=${BREADBIN_TEST_SNAPSHOT_TOKEN_SEQUENCE})
+    endif()
+    if(DEFINED BREADBIN_TEST_SNAPSHOT_STAMP)
+        list(APPEND installer_arguments
+            -DBREADBIN_TEST_SNAPSHOT_STAMP=${BREADBIN_TEST_SNAPSHOT_STAMP})
     endif()
     execute_process(
         COMMAND "${CMAKE_COMMAND}"
@@ -222,12 +239,158 @@ elseif(CASE STREQUAL "SnapshotCollisionDoesNotMerge")
         message(FATAL_ERROR "Invalid token created or changed snapshot directories: ${snapshot_dirs}")
     endif()
 
+elseif(CASE STREQUAL "SnapshotTokenFalseyValues")
+    # Catches mutation: checking an injected value by boolean truthiness makes
+    # literal zero select a random token and makes a valid all-zero token vanish.
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN "0")
+    run_installer(result output error)
+    if(result EQUAL 0)
+        message(FATAL_ERROR "Literal zero snapshot token was accepted")
+    endif()
+    assert_no_snapshot_or_lock("${releases_dir}"
+        "Literal zero token must be rejected before snapshot allocation")
+
+    unset(BREADBIN_TEST_SNAPSHOT_TOKEN)
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN_SEQUENCE "0")
+    run_installer(result output error)
+    if(result EQUAL 0)
+        message(FATAL_ERROR "Literal zero snapshot token sequence was accepted")
+    endif()
+    assert_no_snapshot_or_lock("${releases_dir}"
+        "Literal zero token sequence must be rejected before snapshot allocation")
+
+    unset(BREADBIN_TEST_SNAPSHOT_TOKEN_SEQUENCE)
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN "000000000000000000000000")
+    run_installer(result output error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Valid all-zero snapshot token was rejected: ${output}${error}")
+    endif()
+    file(GLOB zero_token_snapshots LIST_DIRECTORIES true
+        "${releases_dir}/*-000000000000000000000000_macos-arm64")
+    list(LENGTH zero_token_snapshots zero_token_snapshot_count)
+    if(NOT zero_token_snapshot_count EQUAL 1)
+        message(FATAL_ERROR "Expected one all-zero-token snapshot, found: ${zero_token_snapshots}")
+    endif()
+
+    unset(BREADBIN_TEST_SNAPSHOT_TOKEN)
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN_SEQUENCE "000000000000000000000000")
+    set(releases_dir "${TEST_ROOT}/sequence-releases")
+    run_installer(result output error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Valid all-zero token sequence was rejected: ${output}${error}")
+    endif()
+    file(GLOB zero_sequence_snapshots LIST_DIRECTORIES true
+        "${releases_dir}/*-000000000000000000000000_macos-arm64")
+    list(LENGTH zero_sequence_snapshots zero_sequence_snapshot_count)
+    if(NOT zero_sequence_snapshot_count EQUAL 1)
+        message(FATAL_ERROR "Expected one all-zero-sequence snapshot, found: ${zero_sequence_snapshots}")
+    endif()
+
+elseif(CASE STREQUAL "RejectsUnsafeReleaseRoots")
+    # Catches mutation: release roots must be canonical and authorized before
+    # MAKE_DIRECTORY or LOCK can create anything at the proposed path.
+    set(BREADBIN_TEST_USE_EXPECTED_ROOT ON)
+    set(BREADBIN_EXPECTED_USER_PLUGIN_ROOT "${plugin_root}")
+    set(BREADBIN_EXPECTED_RELEASES_DIR "${TEST_ROOT}/expected-releases")
+    set(releases_dir "${TEST_ROOT}/wrong-production-releases")
+    run_installer(result output error)
+    if(result EQUAL 0)
+        message(FATAL_ERROR "Unexpected production release root was accepted")
+    endif()
+    assert_no_snapshot_or_lock("${releases_dir}"
+        "Unexpected production release root must remain untouched")
+
+    set(BREADBIN_TEST_USE_EXPECTED_ROOT OFF)
+    set(releases_dir "MacOSInstallUnsafeRelativeReleases")
+    run_installer(result output error)
+    if(result EQUAL 0)
+        file(REMOVE_RECURSE "${releases_dir}")
+        message(FATAL_ERROR "Relative test release root was accepted")
+    endif()
+    assert_no_snapshot_or_lock("${releases_dir}"
+        "Relative test release root must remain untouched")
+
+    set(releases_dir "${TEST_ROOT}/release-parent/../escaped-releases")
+    run_installer(result output error)
+    if(result EQUAL 0)
+        file(REMOVE_RECURSE "${TEST_ROOT}/escaped-releases")
+        message(FATAL_ERROR "Traversal test release root was accepted")
+    endif()
+    assert_no_snapshot_or_lock("${TEST_ROOT}/escaped-releases"
+        "Traversal test release root must remain untouched")
+
+    file(MAKE_DIRECTORY "${TEST_ROOT}/outside-release")
+    file(CREATE_LINK "${TEST_ROOT}/outside-release" "${TEST_ROOT}/linked-releases" SYMBOLIC)
+    set(releases_dir "${TEST_ROOT}/linked-releases")
+    run_installer(result output error)
+    if(result EQUAL 0)
+        file(GLOB escaped_snapshots LIST_DIRECTORIES true
+            "${TEST_ROOT}/outside-release/*_macos-arm64")
+        foreach(escaped_snapshot IN LISTS escaped_snapshots)
+            file(REMOVE_RECURSE "${escaped_snapshot}")
+        endforeach()
+        file(REMOVE "${TEST_ROOT}/outside-release/.BreadbinMacLocal.snapshot.lock")
+        message(FATAL_ERROR "Symlinked test release root was accepted")
+    endif()
+    assert_no_snapshot_or_lock("${TEST_ROOT}/outside-release"
+        "Symlinked test release root target must remain untouched")
+
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN "aaaaaaaaaaaaaaaaaaaaaaaa")
+    set(releases_dir "/private/tmp")
+    run_installer(result output error)
+    if(result EQUAL 0)
+        file(GLOB broad_root_snapshots LIST_DIRECTORIES true
+            "/private/tmp/*-aaaaaaaaaaaaaaaaaaaaaaaa_macos-arm64")
+        foreach(broad_root_snapshot IN LISTS broad_root_snapshots)
+            file(REMOVE_RECURSE "${broad_root_snapshot}")
+        endforeach()
+        file(REMOVE "/private/tmp/.BreadbinMacLocal.snapshot.lock")
+        message(FATAL_ERROR "/private/tmp itself was accepted as a test release root")
+    endif()
+    assert_no_snapshot_or_lock("/private/tmp"
+        "/private/tmp release root must remain untouched")
+
+elseif(CASE STREQUAL "SnapshotCollisionRetriesWithSequence")
+    # Catches mutation: deterministic candidates must be tried in order under
+    # the snapshot lock, preserving a colliding directory before retrying.
+    set(BREADBIN_TEST_SNAPSHOT_STAMP "2000-01-01_000000")
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN "111111111111111111111111")
+    run_installer(result output error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Could not pre-create first candidate snapshot: ${output}${error}")
+    endif()
+    set(first_candidate
+        "${releases_dir}/2000-01-01_000000-111111111111111111111111_macos-arm64")
+    if(NOT IS_DIRECTORY "${first_candidate}")
+        message(FATAL_ERROR "Expected pinned first candidate, missing: ${first_candidate}")
+    endif()
+    file(WRITE "${first_candidate}/sentinel" "must-not-change")
+
+    unset(BREADBIN_TEST_SNAPSHOT_TOKEN)
+    set(BREADBIN_TEST_SNAPSHOT_TOKEN_SEQUENCE
+        "111111111111111111111111,222222222222222222222222")
+    run_installer(result output error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Snapshot candidate sequence did not retry: ${output}${error}")
+    endif()
+    assert_file_equals("${first_candidate}/sentinel" "must-not-change"
+        "First colliding candidate must remain unchanged")
+    set(second_candidate
+        "${releases_dir}/2000-01-01_000000-222222222222222222222222_macos-arm64")
+    assert_file_equals("${second_candidate}/Breadbin.app/Contents/MacOS/Breadbin" "standalone-new"
+        "Second candidate must contain the complete standalone snapshot")
+    assert_file_equals("${second_candidate}/Breadbin.vst3/Contents/MacOS/Breadbin" "vst3-new"
+        "Second candidate must contain the complete VST3 snapshot")
+    assert_file_equals("${second_candidate}/Breadbin.component/Contents/MacOS/Breadbin" "au-new"
+        "Second candidate must contain the complete AU snapshot")
+
 elseif(CASE STREQUAL "FirstTimeHomeRootCreatesAncestors")
     # Catches mutation: requiring the immediate Plug-Ins parent to exist
     # breaks a valid first-time HOME-relative install.
     set(fake_home "${TEST_ROOT}/fake-home")
     set(plugin_root "${fake_home}/Library/Audio/Plug-Ins")
     set(BREADBIN_EXPECTED_USER_PLUGIN_ROOT "${plugin_root}")
+    set(BREADBIN_EXPECTED_RELEASES_DIR "${releases_dir}")
     set(BREADBIN_TEST_USE_EXPECTED_ROOT ON)
     run_installer(result output error)
     if(NOT result EQUAL 0)

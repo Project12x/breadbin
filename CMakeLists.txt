@@ -347,6 +347,9 @@ if(APPLE)
             SecondSwapFailureRollsBackInstalledBundles
             AuBackupFailureRollsBackInstalledBundles
             SnapshotCollisionDoesNotMerge
+            SnapshotTokenFalseyValues
+            RejectsUnsafeReleaseRoots
+            SnapshotCollisionRetriesWithSequence
             FirstTimeHomeRootCreatesAncestors
             InstallsIntoAllowedTemporaryRoot)
         add_test(NAME MacOSInstall${install_test_case}
@@ -372,6 +375,8 @@ if(APPLE)
         set(BREADBIN_AU_BUNDLE
             \"$<TARGET_BUNDLE_DIR:Breadbin_AU>\")
         set(BREADBIN_RELEASES_DIR \"${CMAKE_CURRENT_SOURCE_DIR}/releases\")
+        set(BREADBIN_EXPECTED_RELEASES_DIR
+            \"${CMAKE_CURRENT_SOURCE_DIR}/releases\")
         set(BREADBIN_USER_PLUGIN_ROOT
             \"${BREADBIN_CONFIGURED_USER_PLUGIN_ROOT}\")
         set(BREADBIN_EXPECTED_USER_PLUGIN_ROOT
