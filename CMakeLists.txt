@@ -330,4 +330,17 @@ if(APPLE)
             -DVALIDATOR_PATH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/ValidateMacOSBundle.cmake
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/ValidateMacOSBundleUnexpectedArchitecture.cmake
     )
+
+    install(CODE "
+        set(BREADBIN_STANDALONE_BUNDLE
+            \"$<TARGET_BUNDLE_DIR:Breadbin_Standalone>\")
+        set(BREADBIN_VST3_BUNDLE
+            \"$<TARGET_BUNDLE_DIR:Breadbin_VST3>\")
+        set(BREADBIN_AU_BUNDLE
+            \"$<TARGET_BUNDLE_DIR:Breadbin_AU>\")
+        set(BREADBIN_RELEASES_DIR \"${CMAKE_CURRENT_SOURCE_DIR}/releases\")
+        set(BREADBIN_USER_PLUGIN_ROOT
+            \"$ENV{HOME}/Library/Audio/Plug-Ins\")
+        include(\"${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallMacOSBundles.cmake\")
+    " COMPONENT BreadbinMacLocal)
 endif()
