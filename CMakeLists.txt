@@ -295,3 +295,17 @@ enable_testing()
 add_test(NAME LFOTests COMMAND BreadbinLFOTests)
 add_test(NAME MutationTests COMMAND BreadbinMutationTests)
 add_test(NAME IntegrationTests COMMAND BreadbinIntegrationTests)
+
+if(APPLE)
+    string(REPLACE ";" "," BREADBIN_EXPECTED_ARCHS_CSV
+        "${CMAKE_OSX_ARCHITECTURES}")
+    add_custom_target(Breadbin_MacValidateStandalone
+        COMMAND ${CMAKE_COMMAND}
+            -DBUNDLE_PATH=$<TARGET_BUNDLE_DIR:Breadbin_Standalone>
+            -DBINARY_PATH=$<TARGET_FILE:Breadbin_Standalone>
+            -DEXPECTED_ARCHS=${BREADBIN_EXPECTED_ARCHS_CSV}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ValidateMacOSBundle.cmake
+        DEPENDS Breadbin_Standalone
+        VERBATIM
+    )
+endif()
