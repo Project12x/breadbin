@@ -308,4 +308,10 @@ if(APPLE)
         DEPENDS Breadbin_Standalone
         VERBATIM
     )
+    add_test(NAME MacBundleRejectsUnexpectedArchitecture
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/MacBundleUnexpectedArchTest
+            -DVALIDATOR_PATH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/ValidateMacOSBundle.cmake
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/ValidateMacOSBundleUnexpectedArchitecture.cmake
+    )
 endif()
