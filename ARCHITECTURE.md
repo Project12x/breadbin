@@ -28,6 +28,20 @@ learn mappings, SID player position) is serialized manually in `getStateInformat
 - **`DigiSampler` (`src/DigiSampler.h`)** — WAV sample player. 4-bit mode routes through the
   $D418 SID volume register (authentic C64 digi); 8-bit mode mixes directly into the output bus.
 
+### CPU optimizations
+
+Polyphonic rendering clocks each independent SID in runs of up to 64 samples
+on the audio thread. Bounded stack arrays preserve per-sample smoothing and
+the order in which voices are added. Other modes retain sample-by-sample input
+and digi handling. Delay times stay constant for a callback.
+
+`cmake/SidFilter.cmake` generates a single consistent source tree in the
+build directory. The typed filter depends on the two implementations owned
+by SID and their concrete integrators. Recheck those assumptions on upgrades.
+Only the integer FIR translation unit targets AVX2 on MSVC x64. The CRT
+capability check runs in baseline code and keeps the upstream fallback.
+Parallelism is within the dot product, with no worker waits in processBlock.
+
 ### UI (`src/PluginEditor.cpp/h`)
 
 - **`BreadbinEditor`** — subclass of `gm::ui::ScaledEditor` (from `ghostmoon-oss::core`), which

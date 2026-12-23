@@ -33,6 +33,24 @@ cmake --build build-vs18 --config Debug
 ctest --test-dir build-vs18 -C Release
 ```
 
+### Sample-exact CPU comparisons (Windows x64)
+
+Build `BreadbinIntegrationTests` in Release for each variant, saving each
+executable under a distinct name. For the original processor use the
+`pre-optimization-20261223` source with just the updated IntegrationTests.cpp
+test driver. For the three cumulative passes use the optimized processor and
+configure `BREADBIN_TYPED_FILTER` and `BREADBIN_SIMD_FIR` respectively as
+OFF/OFF, ON/OFF and ON/ON. Reconfigure between builds. Restore both ON.
+
+```powershell
+python tests/exact_profile.py baseline.exe pass1.exe pass2.exe pass3.exe --size 128 --rounds 3 --report results128.json
+python tests/exact_profile.py baseline.exe pass1.exe pass2.exe pass3.exe --size 512 --rounds 3 --report results512.json
+```
+
+Use the same processor affinity for each variant of a given size. The driver
+compares raw stereo samples in memory and returns failure for a difference.
+See [measurements and limits](docs/PERFORMANCE_2026-12-23.md).
+
 ### Output Locations
 - **Standalone**: `build-vs18/Breadbin_artefacts/Release/Standalone/Breadbin.exe`
 - **VST3**: `build-vs18/Breadbin_artefacts/Release/VST3/Breadbin.vst3/`

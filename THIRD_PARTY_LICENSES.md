@@ -12,6 +12,17 @@ that must accompany source and binary distributions.
 | melatonin_blur | [`sudara/melatonin_blur`](https://github.com/sudara/melatonin_blur) [`main` / `fcc18578d9db3f9400c74ee1bb2eb1070ee959f9`](https://github.com/sudara/melatonin_blur/tree/fcc18578d9db3f9400c74ee1bb2eb1070ee959f9) | `MIT` | Dependency, via FetchContent | `LICENSE` and the CMake integration |
 | ghostmoon-oss | [`Project12x/ghostmoongpl`](https://github.com/Project12x/ghostmoongpl) [`4a214505bdf31d6de25c3533d524973846da3c1a`](https://github.com/Project12x/ghostmoongpl/tree/4a214505bdf31d6de25c3533d524973846da3c1a) (overridable with `GHOSTMOON_OSS_DIR`) | `LGPL-2.1-or-later` (`dsp`), `MIT` (`core`, `ui_synthwave`) | Dependency, via CPM (or `add_subdirectory` for a local override) | `README.md`, `dsp/include/ghostmoon/ReverbSC.h`, and the CMake target use |
 
+## Local changes to libresidfp (2026-12-23)
+
+The upstream check on 2026-12-23 found HEAD `17c9c06b674398b695a1b3afbeaf1ff1eae73949`.
+Keep the v1.3.0 pin above to preserve the approved sound. The corresponding
+source includes `cmake/SidFilter.cmake` and `src/residfp/SincAVX2.cpp`.
+The former adapts a build-local copy of SID.h, Filter.h, the 6581 and 8580
+filter and integrator headers and resample/SincResampler.cpp. It preserves
+notices and marks the changes. The latter implements the integer dot product
+for the existing resampler. Also inspected SID.cpp and FilterModelConfig.h.
+No new runtime dependency.
+
 ## Distribution requirements
 
 - Provide the complete corresponding source for the exact Breadbin release,

@@ -164,11 +164,22 @@ keyboard and legibility is pending.
 |-------|-------|--------|
 | BreadbinLFOTests | 484 | Pass |
 | BreadbinMutationTests | 18 mutations (17 killed) | 5.6% survival |
-| BreadbinIntegrationTests | 512 | Pass (Release, 2026-12-23, including gate and final block level checks) |
+| BreadbinIntegrationTests | 513 | Pass (Windows x64 Release on AVX2, 2026-12-23, including scalar FIR comparison) |
 
 Run: `ctest --test-dir build-vs18 -C Release`
 
-## Performance Baseline
+## Sample-exact CPU work
+
+The [December comparison](docs/PERFORMANCE_2026-12-23.md) covers the tagged
+processor, tiled polyphony and delay setup, specialized chip filters and
+AVX2 sinc convolution. All three stages and the final Release test build
+matched the tagged float output across eight scenarios at 48 kHz with 128
+and 512 frames per callback. The baseline is the owner-approved SID upgrade.
+Median thread cycles fell 11.6% at 128 and 12.6% at 512 frames on a loaded
+desktop. One round was slower, and dense polyphony still exceeded the time
+budget at p99. Live host headroom and editor repaint savings remain unmeasured.
+
+## Historical performance baseline (June 2026)
 
 Release CPU artifacts:
 

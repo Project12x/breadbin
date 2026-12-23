@@ -81,6 +81,16 @@ set(GHOSTMOON_TOOLS_INCLUDE_DIR "D:/Code/ghostmoon/tools/include"
 # The autotools .in templates are generated here instead of hand-maintained stubs.
 set(RESIDFP_DIR "${libresidfp_SOURCE_DIR}/src")
 set(SID_GEN_DIR "${CMAKE_BINARY_DIR}/sid_generated")
+option(BREADBIN_TYPED_FILTER "Specialize the pinned SID filter for each chip" ON)
+option(BREADBIN_SIMD_FIR "Use runtime-dispatched AVX2 sinc convolution on MSVC x64" ON)
+set(SID_AVX2 OFF)
+if(BREADBIN_SIMD_FIR AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND
+   CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+    set(SID_AVX2 ON)
+endif()
+if(BREADBIN_TYPED_FILTER OR SID_AVX2)
+    include(cmake/SidFilter.cmake)
+endif()
 set(PACKAGE_VERSION "1.3.0")
 set(RESIDFP_BRANCH_HINTS 0)
 set(HAVE_BUILTIN_EXPECT 0)
@@ -142,6 +152,10 @@ set(SIDPLAYFP_SOURCES
 )
 
 add_library(breadbin_sid STATIC ${RESIDFP_SOURCES} ${SIDPLAYFP_SOURCES})
+if(SID_AVX2)
+    target_sources(breadbin_sid PRIVATE src/residfp/SincAVX2.cpp)
+    set_source_files_properties(src/residfp/SincAVX2.cpp PROPERTIES COMPILE_OPTIONS /arch:AVX2)
+endif()
 target_compile_features(breadbin_sid PUBLIC cxx_std_20)
 target_include_directories(breadbin_sid
     PUBLIC
@@ -294,6 +308,9 @@ target_compile_definitions(BreadbinIntegrationTests PRIVATE
     WIN32
 )
 target_compile_features(BreadbinIntegrationTests PRIVATE cxx_std_20)
+if(SID_AVX2)
+    set_property(SOURCE tests/IntegrationTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS BREADBIN_TEST_AVX2=1)
+endif()
 if(MSVC)
     target_compile_options(BreadbinIntegrationTests PRIVATE /FS)
 endif()

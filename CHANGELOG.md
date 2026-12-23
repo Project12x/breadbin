@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reduced repeated SID state switching in polyphony and delay setup in the FX
+  loop. The editor skips unchanged envelope and meter repaints. Specialized
+  the two SID filter paths and added a runtime-selected AVX2 integer FIR
+  on MSVC x64. The existing scalar path remains available. No ECO mode,
+  sample rate, voice budget or preset changes are required. See the
+  [sample comparisons and CPU measurements](docs/PERFORMANCE_2026-12-23.md).
+
 - Rebalanced the main instrument around wider cyan and amber filters, a smaller
   sunset window and a prominent Breadbin wordmark. Narrow fixed-width fields
   were clipping pan, clock and detune. Wider readouts, dark illuminated faders,

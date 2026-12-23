@@ -194,6 +194,9 @@
 
 ## Phase 10: Performance & Sequencer
 
+- [x] Measure sample-exact processor, SID filter and SIMD FIR passes at 128 and 512 frames (Windows Release, 2026-12-23).
+- [ ] Check callback headroom in a DAW with the editor open and dense polyphony.
+
 - [~] Manual ECO performance mode with Settings popup — implemented and measured; blocked on S3 ECO-off listening/baseline acceptance
 - [~] Hybrid Poly SID Budget: one stereo anchor note, added notes alternate L/R SID engines — S7 measured at 2842.3 us wall / 2743.91 us `SIDRender`
 - [ ] Max ECO Poly SID Budget: one SID engine per poly note

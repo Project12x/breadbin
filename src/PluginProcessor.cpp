@@ -882,56 +882,55 @@ void BreadbinProcessor::generateAudio(juce::AudioBuffer<float> &buffer) {
       }
     }
 
-    for (int i = 0; i < numSamples; ++i) {
-      smoothedPolyNorm += gainSmoothCoeff * (targetPolyNorm - smoothedPolyNorm);
-      smoothedMasterVol += gainSmoothCoeff * (masterVolume - smoothedMasterVol);
-      smoothedLeftVoiceGain += gainSmoothCoeff * (targetLeftVG - smoothedLeftVoiceGain);
-      smoothedRightVoiceGain += gainSmoothCoeff * (targetRightVG - smoothedRightVoiceGain);
-
-      float outL = 0.0f;
-      float outR = 0.0f;
-
+    // Keep one independent SID hot at a time. Only the poly path has no
+    // intra-block external input or digi writes. Still mix in slot order.
+    constexpr int tile = 64;
+    float samplesL[tile], samplesR[tile], gainL[tile], gainR[tile], master[tile];
+    float sumL[tile], sumR[tile];
+    for (int start = 0; start < numSamples; start += tile) {
+      const int n = std::min(tile, numSamples - start);
+      for (int i = 0; i < n; ++i) {
+        smoothedPolyNorm += gainSmoothCoeff * (targetPolyNorm - smoothedPolyNorm);
+        smoothedMasterVol += gainSmoothCoeff * (masterVolume - smoothedMasterVol);
+        smoothedLeftVoiceGain += gainSmoothCoeff * (targetLeftVG - smoothedLeftVoiceGain);
+        smoothedRightVoiceGain += gainSmoothCoeff * (targetRightVG - smoothedRightVoiceGain);
+        gainL[i] = smoothedLeftVoiceGain;
+        gainR[i] = smoothedRightVoiceGain;
+        master[i] = smoothedPolyNorm * smoothedMasterVol;
+        sumL[i] = sumR[i] = 0.0f;
+      }
       for (int ai = 0; ai < activePolyCount; ++ai) {
         auto &pv = polyVoices[activePolyIdx[ai]];
-        float fadeTarget = pv.fadingOut ? 0.0f : 1.0f;
-
-        pv.fadeGain += gainSmoothCoeff * (fadeTarget - pv.fadeGain);
-
+        const float target = pv.fadingOut ? 0.0f : 1.0f;
         if (skipPolySid[ai]) {
+          for (int i = 0; i < n; ++i)
+            pv.fadeGain += gainSmoothCoeff * (target - pv.fadeGain);
           continue;
         }
-
-        float voiceL = 0.0f;
-        float voiceR = 0.0f;
-        switch (pv.sidRenderRole) {
-        case PolySidRenderRole::Pair: {
-          const float sL = pv.sidLeft->clock();
-          const float sR = pv.sidRight->clock();
-          voiceL = sL * pv.fadeGain;
-          voiceR = sR * pv.fadeGain;
-          break;
+        if (pv.sidRenderRole != PolySidRenderRole::RightMono) {
+          for (int i = 0; i < n; ++i) samplesL[i] = pv.sidLeft->clock();
+        } else {
+          std::fill_n(samplesL, n, 0.0f);
         }
-        case PolySidRenderRole::LeftMono:
-          voiceL = pv.sidLeft->clock() * pv.fadeGain;
-          break;
-        case PolySidRenderRole::RightMono:
-          voiceR = pv.sidRight->clock() * pv.fadeGain;
-          break;
+        if (pv.sidRenderRole != PolySidRenderRole::LeftMono) {
+          for (int i = 0; i < n; ++i) samplesR[i] = pv.sidRight->clock();
+        } else {
+          std::fill_n(samplesR, n, 0.0f);
         }
-        outL += voiceL * leftGainL * smoothedLeftVoiceGain
-              + voiceR * rightGainL * smoothedRightVoiceGain;
-        outR += voiceL * leftGainR * smoothedLeftVoiceGain
-              + voiceR * rightGainR * smoothedRightVoiceGain;
-        polyTailPeak[ai] = std::max(
-            polyTailPeak[ai], std::max(std::abs(voiceL), std::abs(voiceR)));
+        for (int i = 0; i < n; ++i) {
+          pv.fadeGain += gainSmoothCoeff * (target - pv.fadeGain);
+          const float voiceL = samplesL[i] * pv.fadeGain;
+          const float voiceR = samplesR[i] * pv.fadeGain;
+          sumL[i] += voiceL * leftGainL * gainL[i] + voiceR * rightGainL * gainR[i];
+          sumR[i] += voiceL * leftGainR * gainL[i] + voiceR * rightGainR * gainR[i];
+          polyTailPeak[ai] = std::max(polyTailPeak[ai],
+              std::max(std::abs(voiceL), std::abs(voiceR)));
+        }
       }
-
-      outL *= smoothedPolyNorm * smoothedMasterVol;
-      outR *= smoothedPolyNorm * smoothedMasterVol;
-
-      leftChannel[i] = outL;
-      if (rightChannel)
-        rightChannel[i] = outR;
+      for (int i = 0; i < n; ++i) {
+        leftChannel[start+i] = sumL[i] * master[i];
+        if (rightChannel) rightChannel[start+i] = sumR[i] * master[i];
+      }
     }
 
     // Release detection: begin fade-out before ADSR finishes
@@ -1112,6 +1111,8 @@ void BreadbinProcessor::processFXChain(juce::AudioBuffer<float> &buffer) {
     float delaySamplesR =
         (delayTimeRMs / 1000.0f) * static_cast<float>(hostSampleRate);
 
+    delayLineL.setDelay(delaySamplesL);
+    delayLineR.setDelay(delaySamplesR);
     auto *left = buffer.getWritePointer(0);
     auto *right =
         buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
@@ -1120,8 +1121,8 @@ void BreadbinProcessor::processFXChain(juce::AudioBuffer<float> &buffer) {
       float dryL = left[i];
       float dryR = right ? right[i] : dryL;
 
-      float wetL = delayLineL.popSample(0, delaySamplesL);
-      float wetR = delayLineR.popSample(0, delaySamplesR);
+      float wetL = delayLineL.popSample(0);
+      float wetR = delayLineR.popSample(0);
 
       delayLineL.pushSample(0, dryL + wetL * feedback);
       delayLineR.pushSample(0, dryR + wetR * feedback);

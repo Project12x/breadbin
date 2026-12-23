@@ -1719,13 +1719,33 @@ void BreadbinEditor::updateModRingVisibility() {
 
 void BreadbinEditor::updateVoiceCountDisplay() {
   const auto activity = processor.getVoiceActivitySnapshot();
+  auto decay = [](float peak, float previous) {
+    const float level = std::max(peak, previous * 0.86f);
+    return level < 0.0039f ? 0.0f : level; // Below the first lamp at -48 dB.
+  };
+  const float nextL = decay(activity.peakL, outputL);
+  const float nextR = decay(activity.peakR, outputR);
+  if (displayedGates != activity.gates || nextL != outputL || nextR != outputR)
+    repaint(monitorBounds);
   displayedGates = activity.gates;
   keyboard.setGateMask(displayedGates);
-  outputL = std::max(activity.peakL, outputL * 0.86f);
-  outputR = std::max(activity.peakR, outputR * 0.86f);
-  repaint(monitorBounds);
-  repaint(ampPlot);
-  repaint(filterPlot);
+  outputL = nextL;
+  outputR = nextR;
+  // The plots show slider shapes, not time-varying audio. Polling also sees
+  // preset changes made without sending JUCE slider notifications.
+  const std::array amp{attackSlider.getValue(), decaySlider.getValue(),
+                       sustainSlider.getValue(), releaseSlider.getValue()};
+  const std::array filter{filterEnvAttackSlider.getValue(), filterEnvDecaySlider.getValue(),
+                          filterEnvSustainSlider.getValue(), filterEnvReleaseSlider.getValue(),
+                          filterEnvEnableButton.getToggleState() ? 1.0 : 0.0};
+  if (amp != lastAmpShape) {
+    lastAmpShape = amp;
+    repaint(ampPlot);
+  }
+  if (filter != lastFilterShape) {
+    lastFilterShape = filter;
+    repaint(filterPlot);
+  }
   auto vm = activity.voiceMode;
   bool showMaxNotes = (vm == BreadbinProcessor::VoiceMode::Polyphonic ||
                        vm == BreadbinProcessor::VoiceMode::PolyPara);

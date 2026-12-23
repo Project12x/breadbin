@@ -25,6 +25,18 @@
 #include <chrono>
 #include <thread>
 #include <vector>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+#ifdef BREADBIN_TEST_AVX2
+#include <isa_availability.h>
+namespace reSIDfp {
+int32_t breadbinFirAVX2(const int32_t*, const int16_t*, int);
+}
+#endif
 
 // ============================================================================
 // Test Framework
@@ -3981,8 +3993,9 @@ static std::vector<Scenario> allScenarios() {
 }
 
 static bool renderScenario(const Scenario &scenario,
-                           const std::filesystem::path &outDir) {
-  auto p = createTestProcessor(kRenderSampleRate, kRenderBlockSize,
+                           const std::filesystem::path &outDir,
+                           bool exact, int blockSize) {
+  auto p = createTestProcessor(kRenderSampleRate, blockSize,
                                scenario.needsInputBus);
   scenario.setup(*p);
 
@@ -3993,10 +4006,19 @@ static bool renderScenario(const Scenario &scenario,
   if (scenario.saveInput)
     inputInterleaved.reserve(static_cast<size_t>(totalSamples) * kRenderChannels);
 
+  std::vector<double> times;
+  uint64_t cycles = 0;
+  auto threadCycles = []() -> uint64_t {
+#if defined(_WIN32)
+    ULONG64 count = 0;
+    if (QueryThreadCycleTime(GetCurrentThread(), &count)) return count;
+#endif
+    return 0;
+  };
   bool clean = true;
   int rendered = 0;
   while (rendered < totalSamples) {
-    const int n = std::min(kRenderBlockSize, totalSamples - rendered);
+    const int n = std::min(blockSize, totalSamples - rendered);
     juce::AudioBuffer<float> buffer(kRenderChannels, n);
     buffer.clear();
     scenario.audioForBlock(buffer, rendered, n);
@@ -4007,7 +4029,13 @@ static bool renderScenario(const Scenario &scenario,
     }
     juce::MidiBuffer midi;
     scenario.midiForBlock(midi, rendered, n);
+    const auto startCycles = threadCycles();
+    const auto start = std::chrono::steady_clock::now();
     p->processBlock(buffer, midi);
+    const auto end = std::chrono::steady_clock::now();
+    const auto endCycles = threadCycles();
+    if (endCycles >= startCycles) cycles += endCycles - startCycles;
+    times.push_back(std::chrono::duration<double, std::micro>(end - start).count());
 
     for (int i = 0; i < n; ++i) {
       for (int ch = 0; ch < kRenderChannels; ++ch) {
@@ -4017,6 +4045,26 @@ static bool renderScenario(const Scenario &scenario,
       }
     }
     rendered += n;
+  }
+
+  if (exact) {
+    if (!clean) return false;
+    double sum = 0;
+    for (double us : times) sum += us;
+    std::sort(times.begin(), times.end());
+    // Serialize only after timing. Hex keeps every IEEE bit through Windows text pipes.
+    static constexpr char hex[] = "0123456789abcdef";
+    const auto* bytes = reinterpret_cast<const unsigned char*>(interleaved.data());
+    std::string samples(interleaved.size() * sizeof(float) * 2, '0');
+    for (size_t i = 0; i < samples.size() / 2; ++i) {
+      samples[2*i] = hex[bytes[i] >> 4];
+      samples[2*i+1] = hex[bytes[i] & 15];
+    }
+    std::cout << "EXACT " << scenario.name << ' ' << totalSamples << ' '
+              << times.size() << ' ' << cycles << ' ' << sum << ' '
+              << times[times.size() * 99 / 100] << ' ' << times.back() << ' '
+              << samples << '\n';
+    return std::cout.good();
   }
 
   const auto path = outDir / (std::string(scenario.name) + ".wav");
@@ -4044,10 +4092,15 @@ static bool renderScenario(const Scenario &scenario,
 
 static bool handleArgs(int argc, char *argv[], int &exitCode) {
   bool wantsRender = false;
+  bool exact = false;
+  int blockSize = kRenderBlockSize;
   std::filesystem::path outDir = "releases/ab/latest";
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
-    if (arg == "--render-ab")
+    if (arg == "--exact-profile" || arg == "--exact-profile-128") {
+      wantsRender = exact = true;
+      if (arg == "--exact-profile-128") blockSize = 128;
+    } else if (arg == "--render-ab")
       wantsRender = true;
     else if (arg == "--out-dir" && i + 1 < argc)
       outDir = argv[++i];
@@ -4057,7 +4110,7 @@ static bool handleArgs(int argc, char *argv[], int &exitCode) {
     return false;
 
   std::error_code ec;
-  std::filesystem::create_directories(outDir, ec);
+  if (!exact) std::filesystem::create_directories(outDir, ec);
   if (ec) {
     std::cerr << "Could not create output directory " << outDir.string()
               << ": " << ec.message() << "\n";
@@ -4068,7 +4121,7 @@ static bool handleArgs(int argc, char *argv[], int &exitCode) {
   const auto scenarios = allScenarios();
   bool ok = true;
   for (const auto &scenario : scenarios)
-    ok = renderScenario(scenario, outDir) && ok;
+    ok = renderScenario(scenario, outDir, exact, blockSize) && ok;
 
   exitCode = ok ? 0 : 1;
   return true;
@@ -4157,6 +4210,32 @@ int main(int argc, char *argv[]) {
                                         exitCode))
       return exitCode;
   }
+
+#ifdef BREADBIN_TEST_AVX2
+  if (__isa_available >= __ISA_AVAILABLE_AVX2) {
+    // Signed taps, high sample bits, unaligned inputs, lane boundaries and tails.
+    std::array<int32_t, 260> x{};
+    std::array<int16_t, 260> h{};
+    uint32_t seed = 42;
+    for (size_t i = 0; i < x.size(); ++i) {
+      seed = 1664525u * seed + 1013904223u;
+      x[i] = static_cast<int32_t>(seed);
+      h[i] = static_cast<int16_t>(seed >> 15);
+    }
+    bool exact = true;
+    for (int offset = 0; offset < 3; ++offset) {
+      uint32_t sum = 1u << 14;
+      for (int n = 1; n <= 257; ++n) {
+        const int i = offset + n - 1;
+        sum += static_cast<uint32_t>(x[i]) * static_cast<uint32_t>(h[i]);
+        const auto result = reSIDfp::breadbinFirAVX2(x.data()+offset, h.data()+offset, n);
+        exact &= result == (static_cast<int32_t>(sum) >> 15);
+      }
+    }
+    std::printf("--- AVX2 sinc convolution: 771 lengths and offsets ---\n");
+    ASSERT_TRUE(exact, "AVX2 FIR matches 32-bit scalar rounding");
+  }
+#endif
 
   std::printf("=== Breadbin Integration Test Suite ===\n\n");
 

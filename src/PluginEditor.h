@@ -1123,6 +1123,8 @@ private:
   juce::Rectangle<int> monitorBounds, ampPlot, filterPlot;
   int displayedGates = 0;
   float outputL = 0, outputR = 0;
+  std::array<double, 4> lastAmpShape{};
+  std::array<double, 5> lastFilterShape{};
   BreadbinLookAndFeel customLookAndFeel;
 
   // Currently selected voice (0-5)
