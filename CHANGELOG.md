@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   highlights reflect the active chip banks. Explicit UTF-8 decoding preserves
   the footer separator and modulation symbols on Windows.
 
-- **libsidplayfp 2.16.0 -> 3.1.2 and libresidfp 1.3.0 (LISTENING PENDING)**: libsidplayfp 3.0 moved
+- **libsidplayfp 2.16.0 -> 3.1.2 and libresidfp 1.3.0**: libsidplayfp 3.0 moved
   reSIDfp into its own library, libresidfp, so both are now fetched as SHA-256-pinned release
   tarballs and compiled once into a static `breadbin_sid` target that the plugin and the tests
   share. Before this, both targets compiled the same ~60 files separately. CMake now generates the
@@ -41,9 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   S4 decay -1.0 dB; S6 4-bit digi +1.9 dB; S3/S7 poly within -0.1 dB.
   **External input is 6 dB quieter** (S5 sweep -6.02 dB, pink burst -10.8 dB because more of it
   now falls under the noise gate). The cause is upstream's `Filter::input()`, which now divides
-  by 65535 instead of 32768. A 16-bit `SID::input()` value can't restore the old level, so the
-  change is left as is until it has been listened to. These are listen-flagged and should not
-  merge to `main` before an A/B listen. A new integration test loads and plays
+  by 65535 instead of 32768. A 16-bit `SID::input()` value can't restore the old level.
+  The owner accepted the integrated sound after listening on 2026-12-23.
+  A new integration test loads and plays
   `tests/Commando.sid` through the 3.x player path (509/509 pass).
 
 - **Dependency repin (2026-11-26)**: JUCE 9.0.0 -> 9.0.6

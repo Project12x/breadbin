@@ -12,8 +12,7 @@ The eight-area editor pass from `5212727` is integrated on `main`. The local ann
 `pre-visual-polish-20261223` tag preserves the starting source including the
 previously uncommitted UTF-8 fixes. Compare the original standalone and new
 Ethereal Pad view in the private Breadbin gallery. Owner review of the controls,
-keyboard and legibility is pending. The owner approved integrating the SID
-upgrade on 2026-12-23 and deferred the listening review.
+keyboard and legibility is pending.
 
 ### Working Features
 
@@ -143,11 +142,11 @@ upgrade on 2026-12-23 and deferred the listening review.
   accepts the pair by listening or approves another behavior-preserving baseline. Auto ECO is later
   roadmap work after Manual ECO listening validation.
 
+- **libsidplayfp 3.1.2 / libresidfp 1.3.0** — The owner listened and accepted
+  the integrated sound on 2026-12-23. The measured level changes, including
+  6 dB quieter external input, are documented in CHANGELOG.md. The 20 WAVs remain local.
+
 ### Known Issues
-- **libsidplayfp 3.1.2 / libresidfp 1.3.0 sound change — LISTENING PENDING**:
-  S2 -0.5 dB, S4 -1.0 dB, S6 digi +1.9 dB, and external input 6 dB quieter
-  (upstream `Filter::input()` scaling). Compare `releases/ab/baseline_vs18_2026-11-26/` with
-  `releases/ab/libsidplayfp3_2026-11-26/` by ear. The 20 WAV files remain local.
 - MutationTests: 1/18 mutation survives (triangle boundary test) — pre-existing
 - Release packaging must include the AGPLv3 and third-party licence texts listed in `THIRD_PARTY_LICENSES.md`
 - Minor: clangd lint errors related to JUCE includes (build succeeds)

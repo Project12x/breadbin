@@ -138,7 +138,7 @@
 
 - [x] AGPLv3 distribution choice — JUCE uses AGPLv3; the GPL-2.0-or-later SID engine uses its GPLv3-or-later option; source and attribution record in `LICENSE.md` / `THIRD_PARTY_LICENSES.md`
 - [x] Dependency repin 2026-11: JUCE 9.0.6, libsidplayfp 3.1.2 + libresidfp 1.3.0, CPM 0.43.2, melatonin_blur and ghostmoon-oss pinned (VS 2026 toolchain)
-- [ ] Listen-check the integrated libsidplayfp 3 sound changes (S2/S4/S6, external input -6 dB)
+- [x] Owner accepted the integrated libsidplayfp 3 sound after listening (2026-12-23)
 - [ ] Adopt libresidfp 1.2-1.3 options as chip-model character: 330 pF "Galway" 6581 caps, DAC leakage, 6581 wave offset
 - [ ] DAW compatibility testing (Reaper, Ableton, FL Studio, Bitwig)
 - [ ] macOS build (AU + VST3 format)
