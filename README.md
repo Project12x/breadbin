@@ -1,8 +1,8 @@
 # Breadbin
 
-C64 Dual SID Synthesizer - GPL v3
+C64 Dual SID Synthesizer - AGPL-3.0-only
 
-A JUCE 8 VST3/Standalone synthesizer using reSIDfp for cycle-accurate SID chip emulation.
+A JUCE 9 VST3/Standalone synthesizer using reSIDfp for cycle-accurate SID chip emulation.
 
 ## Features
 
@@ -13,6 +13,9 @@ A JUCE 8 VST3/Standalone synthesizer using reSIDfp for cycle-accurate SID chip e
   colors (SID I cyan, SID II orange, voice editor magenta), DPI-aware window scaling (75–150%).
 - **C64 Neon Keyboard**: custom `MidiKeyboardComponent` subclass with dark gradient key caps,
   cyan neon-edged sharps, press/hover glow, and Press-Start pixel-font octave labels.
+- **Performance display** shows six SID gate lights and stereo output levels.
+  The voice editor previews both envelope shapes. Chorus, delay and reverb each
+  have their own rotary bank.
 - **Live filter readouts**: Cutoff and Resonance knobs on each SID tower display their current
   value in real time.
 
@@ -68,13 +71,16 @@ ctest --test-dir build -C Release
 
 ## Dependencies
 
-- JUCE 8.0.4
-- libsidplayfp 2.16.0
-- melatonin_blur v1.4 (MIT, fetched automatically)
-- CMake 3.22+
+- JUCE 9.0.6 (pinned to `654bdbc7a9db0dae90849b44abe91f339e9f0768`)
+- libsidplayfp 3.1.2 and libresidfp 1.3.0 (GPL-2.0-or-later, release tarballs, SHA-256 pinned)
+- melatonin_blur main `fcc18578` (MIT) and ghostmoon-oss `4a214505` (LGPL-2.1+/MIT), fetched automatically
+- Visual Studio 2026 and CMake 4.2+
 
 ## License
 
-GPL v3
-
-reSIDfp is GPL v2+ from the libsidplayfp project.
+Breadbin uses JUCE under its AGPLv3 option and is distributed under the GNU
+Affero General Public License, version 3 only (`AGPL-3.0-only`). This is
+compatible with the directly compiled `GPL-2.0-or-later` reSIDfp/libsidplayfp
+sources by choosing their GPLv3-or-later option. See [LICENSE.md](LICENSE.md)
+and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for release obligations
+and upstream attribution.

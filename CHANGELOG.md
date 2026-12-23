@@ -7,6 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Rebalanced the main instrument around wider cyan and amber filters, a smaller
+  sunset window and a prominent Breadbin wordmark. Narrow fixed-width fields
+  were clipping pan, clock and detune. Wider readouts, dark illuminated faders,
+  smaller file icons and a larger feature dock make settings easier to read.
+- Separated oscillator, pitch and envelope controls, with normalized ADSR previews.
+  Chorus, delay and reverb now have adjacent rotary banks with readable labels
+  even in bypass. Existing patch parameters and automation IDs are unchanged.
+- Added six SID gate indicators and final stereo block meters. Gates drop before
+  tails finish, so the meters can still move after note-off. Raised keyboard
+  highlights reflect the active chip banks. Explicit UTF-8 decoding preserves
+  the footer separator and modulation symbols on Windows.
+
+- **libsidplayfp 2.16.0 -> 3.1.2 and libresidfp 1.3.0 (LISTENING PENDING)**: libsidplayfp 3.0 moved
+  reSIDfp into its own library, libresidfp, so both are now fetched as SHA-256-pinned release
+  tarballs and compiled once into a static `breadbin_sid` target that the plugin and the tests
+  share. Before this, both targets compiled the same ~60 files separately. CMake now generates the
+  `siddefs-fp.h`/`sidversion.h` headers from upstream's `.in` templates instead of keeping
+  hand-written copies; only the autotools `config.h` stub remains in `src/residfp/`.
+  `/Zc:__cplusplus` is now required because the generated headers check `__cplusplus`, which MSVC
+  otherwise reports as C++98. API port: `ChipModel::MOS8580` is now `CSG8580`. In `SidFilePlayer`,
+  `play(buffer, count)` became `play(cycles)` + `initMixer(true)` + `mix()`; `SidConfig::playback`
+  and `ReSIDfpBuilder::create()`/`filter()` are gone (SIDs are created on demand and the filter is
+  on by default).
+  libresidfp 1.3 adds high-passed background noise at level 5 by default. Breadbin sets it to the
+  minimum (level 1) so idle output and the silence gates keep their previous near-silent floor.
+  **Sound changes (measured against `releases/ab/baseline_vs18_2026-11-26/`, renders in
+  `releases/ab/libsidplayfp3_2026-11-26/`):** upstream's 1.1-1.2 emulation work (6581 voice
+  scaling and DC offset rework, adjusted 6581 combined waveforms, DAC leakage) changes the
+  rendered output. Changes by scenario: S2 typical playing -0.5 dB / centroid -6.8%;
+  S4 decay -1.0 dB; S6 4-bit digi +1.9 dB; S3/S7 poly within -0.1 dB.
+  **External input is 6 dB quieter** (S5 sweep -6.02 dB, pink burst -10.8 dB because more of it
+  now falls under the noise gate). The cause is upstream's `Filter::input()`, which now divides
+  by 65535 instead of 32768. A 16-bit `SID::input()` value can't restore the old level, so the
+  change is left as is until it has been listened to. These are listen-flagged and should not
+  merge to `main` before an A/B listen. A new integration test loads and plays
+  `tests/Commando.sid` through the 3.x player path (509/509 pass).
+
+- **Dependency repin (2026-11-26)**: JUCE 9.0.0 -> 9.0.6
+  ([`654bdbc7`](https://github.com/juce-framework/JUCE/tree/654bdbc7a9db0dae90849b44abe91f339e9f0768);
+  9.0.1-9.0.6 breaking changes reviewed, none touch Breadbin's APIs; picks up Direct2D,
+  plug-in scaling and malformed-input hardening fixes), CPM 0.38.1 -> 0.43.2, and melatonin_blur
+  v1.4 -> main `fcc18578` (v1.4 is from 2024-10 and predates its Direct2D-aware cache
+  invalidation and stroked-path transform fixes, which matter under JUCE 9's Windows renderer).
+  ghostmoon-oss is now fetched from GitHub at pinned `4a214505` instead of a hard-coded local
+  folder, so the build is reproducible on any machine; `-DGHOSTMOON_OSS_DIR=<checkout>` still
+  selects a local checkout for co-development. Verified: LFO 484/484, integration 502/502,
+  mutation 17/18 (pre-existing survivor), and S1-S7 renders equal to the VS 2026 baseline within
+  the harness's run-to-run noise floor (S1-S6 diff RMS <= -73 dBFS; poly S3/S7 vary run to run).
+- **Toolchain: Visual Studio 2026**: VS 2022 is no longer on the dev host; builds now use the
+  `Visual Studio 18 2026` generator with VS 2026's bundled CMake 4.3 in `build-vs18/`.
+  Baseline references rendered with this toolchain are in `releases/ab/baseline_vs18_2026-11-26/`.
+
+- **AGPLv3 distribution selection**: Breadbin now explicitly selects JUCE's `AGPL-3.0-only`
+  option and distributes the combined work under `AGPL-3.0-only`. This resolves the licensing
+  conflict between JUCE's standard commercial EULA and the directly compiled
+  `GPL-2.0-or-later` libsidplayfp/reSIDfp source by using the dependency's GPLv3-or-later
+  option. `LICENSE.md` and `THIRD_PARTY_LICENSES.md` now record the release licence, pinned
+  upstream revisions, reuse modes, and source/notice obligations.
+
+- **JUCE 9 migration**: upgraded the CPM dependency from JUCE 8.0.4 to JUCE 9.0.0, pinned to
+  [`juce-framework/JUCE` `f8f8864172464b9adf9eba6101e1f784838d1597`](https://github.com/juce-framework/JUCE/tree/f8f8864172464b9adf9eba6101e1f784838d1597).
+  Reuse mode: dependency. Reviewed upstream `CMakeLists.txt`, `BREAKING_CHANGES.md`, and the
+  JUCE ASIO module; the project does not use JUCE 9's removed/changed APIs. Windows standalone
+  builds now use JUCE's bundled ASIO headers, removing the external SDK path requirement. An
+  explicit `com.ericsteenwerth.breadbin` bundle ID replaces JUCE's invalid generated fallback,
+  and the now-ignored `JUCE_DISPLAY_SPLASH_SCREEN` definition was removed.
+
 ### Added
 
 - **Headless performance profiling and A/B render harness**: `BreadbinIntegrationTests` now supports

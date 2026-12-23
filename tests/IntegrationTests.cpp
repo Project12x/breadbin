@@ -4,6 +4,7 @@
 
 #include "../src/PluginProcessor.h"
 #include "../src/SIDEngine.h"
+#include "../src/SidFilePlayer.h"
 #include <ghostmoon/ReverbSC.h>
 #include <ghostmoon/ui/synthwave/Theme.h>
 #include <ghostmoon/ui/synthwave/Controls.h>
@@ -21,6 +22,8 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <chrono>
+#include <thread>
 #include <vector>
 
 // ============================================================================
@@ -115,6 +118,38 @@ void testSIDDirectEngine() {
   }
   std::printf("  Direct SIDEngine peak after noteOn: %.6f\n", maxSample);
   ASSERT_TRUE(maxSample > 0.01f, "Direct SIDEngine produces audio");
+}
+
+void testSidFilePlayerRendersTune() {
+  // Guards the libsidplayfp 3.x port (play(cycles) + initMixer/mix): a bundled PSID tune must
+  // load, report metadata, fill the ring buffer with non-silent stereo and expose SID registers.
+  std::printf("--- SidFilePlayer (libsidplayfp) Test ---\n");
+  const std::string path = std::string(BREADBIN_TEST_DIR) + "/Commando.sid";
+  SidFilePlayer player;
+  ASSERT_TRUE(player.loadFile(path), "SidFilePlayer loads Commando.sid");
+  ASSERT_TRUE(player.getNumSubtunes() >= 1, "SidFilePlayer reports subtunes");
+  ASSERT_TRUE(!player.getTitle().empty(), "SidFilePlayer reports a title");
+
+  player.prepare(44100.0);
+  player.play();
+  std::vector<float> l(512), r(512);
+  float peak = 0.0f;
+  int got = 0;
+  for (int i = 0; i < 400 && got < 44100; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    int n = player.readSamples(l.data(), r.data(), 512);
+    got += n;
+    for (int k = 0; k < n; ++k)
+      peak = std::max(peak, std::max(std::abs(l[(size_t)k]), std::abs(r[(size_t)k])));
+  }
+  const bool stillPlaying = player.isPlaying();
+  const auto regs = player.getRegisterSnapshot();
+  player.stop();
+  std::printf("  frames read: %d, peak: %.4f\n", got, peak);
+  ASSERT_TRUE(stillPlaying, "SidFilePlayer keeps playing (no emulation error)");
+  ASSERT_TRUE(got >= 22050, "SidFilePlayer produces at least 0.5 s of audio");
+  ASSERT_TRUE(peak > 0.01f, "SidFilePlayer output is non-silent");
+  ASSERT_TRUE(regs.valid, "SidFilePlayer exposes a SID register snapshot");
 }
 
 void testProcessorProducesOutput() {
@@ -2759,6 +2794,15 @@ void testVoiceActivitySnapshotSeparatesHeldNotesFromReleaseTails() {
   processBlock(*p, 512, &noteOn);
 
   auto held = p->getVoiceActivitySnapshot();
+  ASSERT_TRUE((held.gates & 1) != 0, "First SID gate lights for a poly note");
+  juce::AudioBuffer<float> output(2, 512);
+  output.clear();
+  juce::MidiBuffer empty;
+  p->processBlock(output, empty);
+  const auto levels = p->getVoiceActivitySnapshot();
+  ASSERT_TRUE(levels.peakL > 0 && levels.peakL == output.getMagnitude(0, 0, 512) &&
+              levels.peakR == output.getMagnitude(1, 0, 512),
+              "Stereo meters read the final output block");
   ASSERT_TRUE(held.heldPolyVoices == 1, "Snapshot reports one held poly note");
   ASSERT_TRUE(held.soundingPolyVoices == 1,
               "Snapshot reports one sounding poly slot while note is held");
@@ -2768,6 +2812,7 @@ void testVoiceActivitySnapshotSeparatesHeldNotesFromReleaseTails() {
   processBlock(*p, 512, &noteOff);
 
   auto releasing = p->getVoiceActivitySnapshot();
+  ASSERT_TRUE(releasing.gates == 0, "Gate lights clear before the release tail ends");
   ASSERT_TRUE(releasing.heldPolyVoices == 0,
               "Snapshot held poly count drops on note-off");
   ASSERT_TRUE(releasing.soundingPolyVoices == 1,
@@ -4117,6 +4162,7 @@ int main(int argc, char *argv[]) {
 
   // Direct SIDEngine tests (known to work, no APVTS dependency)
   testSIDDirectEngine();
+  testSidFilePlayerRendersTune();
   testWaveformsProduceDifferentOutput();
   testChipModels();
   testADSR();

@@ -6,8 +6,8 @@
 
 #define PACKAGE "libsidplayfp"
 #define PACKAGE_NAME "libsidplayfp"
-#define PACKAGE_VERSION "2.16.0"
-#define VERSION "2.16.0"
+#define PACKAGE_VERSION "3.1.2"
+#define VERSION "3.1.2"
 #define PACKAGE_URL "https://github.com/libsidplayfp/libsidplayfp/"
 
 // C++ standard feature flags (MSVC reports __cplusplus as 199711L without /Zc:__cplusplus)

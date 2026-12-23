@@ -154,6 +154,9 @@ BreadbinProcessor::getPolyVoiceRoleDebug() const {
 BreadbinProcessor::VoiceActivitySnapshot
 BreadbinProcessor::getVoiceActivitySnapshot() const noexcept {
   VoiceActivitySnapshot snapshot;
+  snapshot.gates = publishedGates.load(std::memory_order_relaxed);
+  snapshot.peakL = publishedPeakL.load(std::memory_order_relaxed);
+  snapshot.peakR = publishedPeakR.load(std::memory_order_relaxed);
 
   int mode = publishedVoiceMode.load(std::memory_order_relaxed);
   if (voiceModePtr != nullptr)
@@ -710,6 +713,11 @@ void BreadbinProcessor::processBlock(juce::AudioBuffer<float> &buffer,
   cpuProfiler.endSection(cpuSections.sidFile);
   processFXChain(buffer);
   applySafetyChain(buffer);
+  // Post-FX block peaks. The editor handles decay and drawing.
+  const float peakL = buffer.getNumChannels() ? buffer.getMagnitude(0, 0, numSamples) : 0.0f;
+  const float peakR = buffer.getNumChannels() > 1 ? buffer.getMagnitude(1, 0, numSamples) : peakL;
+  publishedPeakL.store(peakL, std::memory_order_relaxed);
+  publishedPeakR.store(peakR, std::memory_order_relaxed);
   publishVoiceActivitySnapshot();
 
   // Measure CPU load: time spent / time available
@@ -2002,6 +2010,8 @@ void BreadbinProcessor::rebalancePolyRenderRoles() noexcept {
 }
 
 void BreadbinProcessor::publishVoiceActivitySnapshot() noexcept {
+  const bool poly = isPolyActive();
+  int gates = poly ? 0 : (sidLeft.gateBits() | (sidRight.gateBits() << 3));
   int heldPara = 0;
   for (int i = 0; i < 6; ++i)
     if (paraVoices[i].midiNote != -1)
@@ -2030,6 +2040,12 @@ void BreadbinProcessor::publishVoiceActivitySnapshot() noexcept {
     if (!sounding)
       continue;
 
+    if (poly && held) {
+      if (pv.sidLeft && pv.sidRenderRole != PolySidRenderRole::RightMono)
+        gates |= pv.sidLeft->gateBits();
+      if (pv.sidRight && pv.sidRenderRole != PolySidRenderRole::LeftMono)
+        gates |= pv.sidRight->gateBits() << 3;
+    }
     ++soundingPoly;
     if (voiceMode == VoiceMode::PolyPara)
       soundingPolyPara += std::max(1, pv.paraCount);
@@ -2053,6 +2069,7 @@ void BreadbinProcessor::publishVoiceActivitySnapshot() noexcept {
   publishedVoiceMode.store(static_cast<int>(voiceMode),
                            std::memory_order_relaxed);
   publishedPolyMaxNotes.store(polyMaxNotes, std::memory_order_relaxed);
+  publishedGates.store(gates, std::memory_order_relaxed);
   publishedHeldParaVoices.store(heldPara, std::memory_order_relaxed);
   publishedHeldPolyVoices.store(heldPoly, std::memory_order_relaxed);
   publishedSoundingPolyVoices.store(soundingPoly, std::memory_order_relaxed);

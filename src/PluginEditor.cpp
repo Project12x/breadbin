@@ -15,7 +15,8 @@ inline juce::ColourGradient bbGlassGradient(juce::Rectangle<float> fb) {
 }
 // Rounded glass panel fill (main editor panels).
 inline void drawGlassFill(juce::Graphics &g, juce::Rectangle<float> fb, float radius) {
-  g.setGradientFill(bbGlassGradient(fb));
+  g.setGradientFill(juce::ColourGradient::vertical(gm::ui::theme::panel2.withAlpha(0.91f),
+                                                  gm::ui::theme::bg0.withAlpha(0.84f), fb));
   g.fillRoundedRectangle(fb, radius);
   g.setColour(gm::ui::theme::line);
   g.drawRoundedRectangle(fb, radius, 1.0f);
@@ -161,15 +162,19 @@ BreadbinLookAndFeel::BreadbinLookAndFeel() {
 void C64Keyboard::drawWhiteNote(int midiNoteNumber, juce::Graphics &g,
                                 juce::Rectangle<float> area, bool isDown, bool isOver,
                                 juce::Colour /*lineColour*/, juce::Colour /*textColour*/) {
-  const juce::Colour accent = gm::ui::theme::cyan;
-  // Key cap: dark vertical gradient
+  const auto accent = (gates & 56) && !(gates & 7) ? gm::ui::theme::orange : gm::ui::theme::cyan;
+  // Raised natural keys with a bevel below the playing surface.
   g.setGradientFill(juce::ColourGradient(
-      juce::Colour(0xFF24252F), area.getX(), area.getY(),
-      juce::Colour(0xFF0E0E16), area.getX(), area.getBottom(), false));
+      juce::Colour(0xFF393947), area.getX(), area.getY(),
+      juce::Colour(0xFF262635), area.getX(), area.getBottom(), false));
   g.fillRect(area);
   if (isDown) {
     g.setColour(accent.withAlpha(0.45f));
     g.fillRect(area);
+    if ((gates & 7) && (gates & 56)) {
+      g.setColour(gm::ui::theme::orange.withAlpha(0.65f));
+      g.fillRect(area.withTrimmedLeft(area.getWidth() * 0.5f));
+    }
     g.setColour(accent.withAlpha(0.95f)); // bright glow bar at the played end
     g.fillRect(area.getX(), area.getBottom() - 4.0f, area.getWidth(), 4.0f);
   } else if (isOver) {
@@ -181,10 +186,12 @@ void C64Keyboard::drawWhiteNote(int midiNoteNumber, juce::Graphics &g,
   g.fillRect(area.getX(), area.getY(), area.getWidth(), 1.5f);
   g.setColour(juce::Colours::black);
   g.fillRect(area.getRight() - 1.0f, area.getY(), 1.0f, area.getHeight());
+  g.setColour(gm::ui::theme::txt.withAlpha(0.15f));
+  g.fillRect(area.getX(), area.getBottom() - 4, area.getWidth() - 1, 1.0f);
   // Octave C labels in the pixel font (C2..C6)
   if (midiNoteNumber % 12 == 0) {
-    g.setColour(isDown ? juce::Colours::white : gm::ui::theme::txt3);
-    g.setFont(labelFont.withHeight(8.0f));
+    g.setColour(isDown ? juce::Colours::white : gm::ui::theme::txt2);
+    g.setFont(labelFont.withHeight(9.0f));
     juce::Rectangle<float> lbl(area.getX(), area.getBottom() - 14.0f, area.getWidth(), 12.0f);
     g.drawText("C" + juce::String(midiNoteNumber / 12 - 1), lbl,
                juce::Justification::centred, false);
@@ -194,7 +201,7 @@ void C64Keyboard::drawWhiteNote(int midiNoteNumber, juce::Graphics &g,
 void C64Keyboard::drawBlackNote(int /*midiNoteNumber*/, juce::Graphics &g,
                                 juce::Rectangle<float> area, bool isDown, bool isOver,
                                 juce::Colour /*noteFillColour*/) {
-  const juce::Colour accent = gm::ui::theme::cyan;
+  const auto accent = (gates & 56) && !(gates & 7) ? gm::ui::theme::orange : gm::ui::theme::cyan;
   g.setGradientFill(juce::ColourGradient(
       juce::Colour(0xFF16161F), area.getX(), area.getY(),
       juce::Colour(0xFF020207), area.getX(), area.getBottom(), false));
@@ -202,10 +209,16 @@ void C64Keyboard::drawBlackNote(int /*midiNoteNumber*/, juce::Graphics &g,
   if (isDown) {
     g.setColour(accent.withAlpha(0.65f));
     g.fillRect(area);
+    if ((gates & 7) && (gates & 56)) {
+      g.setColour(gm::ui::theme::orange.withAlpha(0.65f));
+      g.fillRect(area.withTrimmedLeft(area.getWidth() * 0.5f));
+    }
   } else if (isOver) {
     g.setColour(accent.withAlpha(0.20f));
     g.fillRect(area);
   }
+  g.setColour(gm::ui::theme::line2);
+  g.fillRect(area.getX() + 1, area.getBottom() - 5, area.getWidth() - 2, 2.0f);
   // Neon top edge — synthwave glint on the sharps
   g.setColour(accent.withAlpha(isDown ? 0.95f : 0.40f));
   g.fillRect(area.getX(), area.getY(), area.getWidth(), 1.5f);
@@ -217,7 +230,7 @@ void BreadbinLookAndFeel::drawRotarySlider(
   gm::ui::drawKnob(g,
                    juce::Rectangle<float>((float)x, (float)y, (float)width, (float)height),
                    sliderPos,
-                   accentOf(slider),
+                   slider.isMouseOverOrDragging() ? accentOf(slider).brighter(0.35f) : accentOf(slider),
                    slider.getMinimum() < 0.0);
 }
 
@@ -230,20 +243,41 @@ void BreadbinLookAndFeel::drawLinearSlider(
                                              (float)width, (float)height);
   const bool isVertical = (style == juce::Slider::LinearVertical ||
                            style == juce::Slider::LinearBarVertical);
-  const bool bipolar = (slider.getMinimum() < 0.0);
-  const juce::Colour accent = accentOf(slider);
-
+  using namespace gm::ui::theme;
+  const auto accent = accentOf(slider);
+  const float cx = isVertical ? bounds.getCentreX() : sliderPos;
+  const float cy = isVertical ? sliderPos : bounds.getCentreY();
+  auto track = isVertical ? bounds.withSizeKeepingCentre(5, bounds.getHeight())
+                          : bounds.withSizeKeepingCentre(bounds.getWidth(), 5);
+  g.setColour(inset);
+  g.fillRoundedRectangle(track.expanded(1), 3);
+  g.setColour(line2);
+  g.fillRoundedRectangle(track, 2);
+  const float origin = slider.getMinimum() < 0 ? (float)slider.getPositionOfValue(0)
+                       : isVertical ? track.getBottom() : track.getX();
+  const float start = std::min(origin, sliderPos), length = std::abs(origin - sliderPos);
+  g.setColour(accent.withAlpha(0.85f));
   if (isVertical) {
-    const float fh = (float)height;
-    const float v01 = juce::jlimit(0.0f, 1.0f,
-        (fh > 0.0f) ? ((float)(y + height) - sliderPos) / fh : 0.0f);
-    gm::ui::drawVSlider(g, bounds, v01, accent, bipolar);
+    g.fillRect(cx - 1.5f, start, 3.0f, length);
+    g.setColour(txt3);
+    for (int i = 0; i <= 8; ++i)
+      g.fillRect(cx + 7, track.getY() + i * track.getHeight() / 8, i % 4 ? 3.0f : 6.0f, 1.0f);
   } else {
-    const float fw = (float)width;
-    const float v01 = juce::jlimit(0.0f, 1.0f,
-        (fw > 0.0f) ? (sliderPos - (float)x) / fw : 0.0f);
-    gm::ui::drawHSlider(g, bounds, v01, accent, bipolar);
+    g.fillRect(start, cy - 1.5f, length, 3.0f);
   }
+  auto cap = juce::Rectangle<float>(isVertical ? std::min(30.0f, bounds.getWidth()) : 12.0f,
+                                    isVertical ? 13.0f : std::min(17.0f, bounds.getHeight()))
+                 .withCentre({cx, cy});
+  g.setColour(bg0);
+  g.fillRoundedRectangle(cap.translated(0, 1).expanded(1), 3);
+  g.setGradientFill(juce::ColourGradient(line2.brighter(0.3f), cx, cap.getY(),
+                                        panel, cx, cap.getBottom(), false));
+  g.fillRoundedRectangle(cap, 2);
+  g.setColour(slider.isMouseOverOrDragging() ? accent : txt3);
+  g.drawRoundedRectangle(cap, 2, 1);
+  g.setColour(accent);
+  g.fillRect(cap.withSizeKeepingCentre(isVertical ? cap.getWidth() - 6 : 2,
+                                       isVertical ? 2 : cap.getHeight() - 5));
 }
 
 void BreadbinLookAndFeel::drawToggleButton(juce::Graphics &g,
@@ -365,7 +399,7 @@ void BreadbinLookAndFeel::drawButtonText(juce::Graphics &g,
     }
   } else {
     auto bounds = button.getLocalBounds().toFloat().reduced(4.0f, 2.0f);
-    g.setFont(boldFont.withHeight(juce::jmin(11.0f, bounds.getHeight() * 0.7f)));
+    g.setFont(boldFont.withHeight(juce::jmin(13.0f, bounds.getHeight() * 0.85f)));
     g.setColour(button.findColour(button.getToggleState()
                                       ? juce::TextButton::textColourOnId
                                       : juce::TextButton::textColourOffId)
@@ -1325,7 +1359,15 @@ BreadbinEditor::BreadbinEditor(BreadbinProcessor &p)
   setupSidPanel(true);
   setupSidPanel(false);
   setupVoiceEditor();
+  for (auto* label : {&leftDetuneLabel, &rightDetuneLabel, &leftPanLabel, &rightPanLabel,
+                      &clockModeLabel, &waveformLabel, &pwLabel, &glideTimeLabel, &modOffsetLabel,
+                      &presetLabel, &attackLabel, &decayLabel, &sustainLabel, &releaseLabel,
+                      &filterEnvAttackLabel, &filterEnvDecayLabel, &filterEnvSustainLabel,
+                      &filterEnvReleaseLabel, &filterEnvAmountLabel})
+    label->setFont(boldFont.withHeight(12.5f));
 
+  modOffsetLabel.setText("Mod offset", juce::dontSendNotification);
+  pwLabel.setText("Pulse width", juce::dontSendNotification);
   // On first-ever launch (no saved state AND editor never opened), apply init
   // preset. On subsequent editor opens (close/reopen in DAW) or state restore,
   // sync non-APVTS controls from processor state.
@@ -1672,11 +1714,18 @@ void BreadbinEditor::updateModRingVisibility() {
   setPair(resMeterL, resRingL);
   setPair(resMeterR, resRingR);
 
-  modRingToggleButton.setButtonText(modRingsEnabled ? "MOD ◉" : "MOD ○");
+  modRingToggleButton.setButtonText(juce::String::fromUTF8(modRingsEnabled ? "MOD ◉" : "MOD ○"));
 }
 
 void BreadbinEditor::updateVoiceCountDisplay() {
   const auto activity = processor.getVoiceActivitySnapshot();
+  displayedGates = activity.gates;
+  keyboard.setGateMask(displayedGates);
+  outputL = std::max(activity.peakL, outputL * 0.86f);
+  outputR = std::max(activity.peakR, outputR * 0.86f);
+  repaint(monitorBounds);
+  repaint(ampPlot);
+  repaint(filterPlot);
   auto vm = activity.voiceMode;
   bool showMaxNotes = (vm == BreadbinProcessor::VoiceMode::Polyphonic ||
                        vm == BreadbinProcessor::VoiceMode::PolyPara);
@@ -1791,31 +1840,31 @@ void BreadbinEditor::updateVoiceCountDisplay() {
 }
 
 void BreadbinEditor::updateFxBypassVisuals() {
-  float chorusAlpha = chorusEnableButton.getToggleState() ? 1.0f : 0.35f;
+  float chorusAlpha = chorusEnableButton.getToggleState() ? 1.0f : 0.74f;
   chorusRateSlider.setAlpha(chorusAlpha);
   chorusDepthSlider.setAlpha(chorusAlpha);
   chorusMixSlider.setAlpha(chorusAlpha);
-  chorusRateLabel.setAlpha(chorusAlpha);
-  chorusDepthLabel.setAlpha(chorusAlpha);
-  chorusMixLabel.setAlpha(chorusAlpha);
+  chorusRateLabel.setAlpha(1.0f);
+  chorusDepthLabel.setAlpha(1.0f);
+  chorusMixLabel.setAlpha(1.0f);
 
-  float delayAlpha = delayEnableButton.getToggleState() ? 1.0f : 0.35f;
+  float delayAlpha = delayEnableButton.getToggleState() ? 1.0f : 0.74f;
   delayTimeLSlider.setAlpha(delayAlpha);
   delayTimeRSlider.setAlpha(delayAlpha);
   delayFeedbackSlider.setAlpha(delayAlpha);
   delayMixSlider.setAlpha(delayAlpha);
-  delayTimeLLabel.setAlpha(delayAlpha);
-  delayTimeRLabel.setAlpha(delayAlpha);
-  delayFBLabel.setAlpha(delayAlpha);
-  delayMixLabel.setAlpha(delayAlpha);
+  delayTimeLLabel.setAlpha(1.0f);
+  delayTimeRLabel.setAlpha(1.0f);
+  delayFBLabel.setAlpha(1.0f);
+  delayMixLabel.setAlpha(1.0f);
 
-  float reverbAlpha = reverbEnableButton.getToggleState() ? 1.0f : 0.35f;
+  float reverbAlpha = reverbEnableButton.getToggleState() ? 1.0f : 0.74f;
   reverbDecaySlider.setAlpha(reverbAlpha);
   reverbDampingSlider.setAlpha(reverbAlpha);
   reverbMixSlider.setAlpha(reverbAlpha);
-  reverbDecayLabel.setAlpha(reverbAlpha);
-  reverbDampingLabel.setAlpha(reverbAlpha);
-  reverbMixLabel.setAlpha(reverbAlpha);
+  reverbDecayLabel.setAlpha(1.0f);
+  reverbDampingLabel.setAlpha(1.0f);
+  reverbMixLabel.setAlpha(1.0f);
 }
 
 void BreadbinEditor::updateSidPlayerOverlay() {
@@ -3501,7 +3550,8 @@ void BreadbinEditor::setupGlobalControls() {
       juce::AudioProcessorValueTreeState::ButtonAttachment>(
       processor.apvts, "paraFilterRetrig", paraRetrigButton);
 
-  footerBrandLabel.setText("WOMBLETOOK · BREADBIN", juce::dontSendNotification);
+  // fromUTF8: a plain const char* is read as Latin-1, which rendered the dot as "Â·".
+  footerBrandLabel.setText(juce::String::fromUTF8("WOMBLETOOK · BREADBIN"), juce::dontSendNotification);
   footerBrandLabel.setFont(boldFont.withHeight(10.0f));
   footerBrandLabel.setColour(juce::Label::textColourId, gm::ui::theme::cyan);
   footerBrandLabel.setJustificationType(juce::Justification::centredLeft);
@@ -3670,7 +3720,7 @@ void BreadbinEditor::setupGlobalControls() {
   addAndMakeVisible(presetDirtyLabel);
 
   // Voice Preset (for selected voice)
-  presetLabel.setText("Voice:", juce::dontSendNotification);
+  presetLabel.setText("Preset", juce::dontSendNotification);
   presetLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
   addAndMakeVisible(presetLabel);
 
@@ -3750,6 +3800,8 @@ void BreadbinEditor::setupGlobalControls() {
   addAndMakeVisible(presetSelector);
 
   // Save/Load Patch buttons (full state) - Now Icon-based
+  for (auto* button : {&savePatchButton, &loadPatchButton, &saveVoiceButton, &loadVoiceButton})
+    button->setColours(gm::ui::theme::txt2, gm::ui::theme::cyan, gm::ui::theme::gold);
   auto diskPath = makeDiskPath();
   auto folderPath = makeFolderPath();
 
@@ -3815,7 +3867,7 @@ void BreadbinEditor::setupGlobalControls() {
   arpRateSlider.setDoubleClickReturnValue(true, 5.0);
   arpRateSlider.setValue(processor.getArpRate());
   arpRateSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-  arpRateSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 35, 18);
+  arpRateSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 48, 18);
   arpRateSlider.setTooltip("Arp Rate (Hz) - PAL=50, NTSC=60");
   arpRateSlider.onValueChange = [this]() {
     processor.setArpRate(static_cast<float>(arpRateSlider.getValue()));
@@ -3864,7 +3916,7 @@ void BreadbinEditor::setupGlobalControls() {
   masterVolSlider.setRange(0.0, 1.0, 0.01);
   masterVolSlider.setDoubleClickReturnValue(true, 0.8);
   masterVolSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-  masterVolSlider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 46, 11);
+  masterVolSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 44, 18);
   masterVolSlider.setTooltip("Master output volume (affects both SID chips)");
   // No onValueChange needed — APVTS attachment + processBlock sync handles it
   addAndMakeVisible(masterVolSlider);
@@ -3939,7 +3991,7 @@ void BreadbinEditor::setupFXControls() {
                               const juce::String &tooltip) {
     label.setText(name, juce::dontSendNotification);
     label.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
-    label.setFont(retroFont.withHeight(8.0f));
+    label.setFont(boldFont.withHeight(12.5f));
     label.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(label);
 
@@ -3993,10 +4045,20 @@ void BreadbinEditor::setupFXControls() {
   setupFXSlider(reverbMixSlider, reverbMixLabel, "Mix", 0.0f, 1.0f, 0.3f,
                 0.01f, "Reverb Wet/Dry Mix");
 
+  for (juce::Slider* knob : std::array<juce::Slider*, 10>{
+      &chorusRateSlider, &chorusDepthSlider, &chorusMixSlider, &delayTimeLSlider,
+      &delayTimeRSlider, &delayFeedbackSlider, &delayMixSlider, &reverbDecaySlider,
+      &reverbDampingSlider, &reverbMixSlider}) {
+    knob->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    knob->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 62, 16);
+  }
+  delayFBLabel.setText("Feedback", juce::dontSendNotification);
+  reverbDampingLabel.setText("Damp Hz", juce::dontSendNotification);
+
   // ===== FILTER ENVELOPE =====
   filterEnvEnableButton.setTooltip(
       "Filter Envelope: Dedicated ADSR for filter cutoff");
-  filterEnvEnableButton.setButtonText("Filt Env");
+  filterEnvEnableButton.setButtonText("FILTER ENVELOPE");
   addAndMakeVisible(filterEnvEnableButton);
 
   auto setupFilterEnvSlider = [this](juce::Slider &slider, juce::Label &label,
@@ -4293,7 +4355,7 @@ void BreadbinEditor::setupSidPanel(bool isLeft) {
   // Voice buttons and enables
   for (int i = 0; i < 3; ++i) {
     int vi = i + voiceOffset;
-    voiceButtons[i].setButtonText(juce::String(vi + 1));
+    voiceButtons[i].setButtonText("Voice " + juce::String(vi + 1));
     voiceButtons[i].onClick = [this, vi]() { selectVoice(vi); };
     voiceButtons[i].setTooltip("Select Voice " + juce::String(vi + 1) +
                                " for editing");
@@ -4406,7 +4468,7 @@ void BreadbinEditor::setupSidPanel(bool isLeft) {
   detuneSlider.setDoubleClickReturnValue(true, 0.0);
   detuneSlider.setValue(0.0);
   detuneSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-  detuneSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 35, 18);
+  detuneSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 46, 18);
   detuneSlider.setTooltip("Detune: -50 to +50 cents");
   detuneSlider.onValueChange = [this, isLeft, &detuneSlider]() {
     float val = static_cast<float>(detuneSlider.getValue());
@@ -4427,7 +4489,7 @@ void BreadbinEditor::setupSidPanel(bool isLeft) {
   panSlider.setDoubleClickReturnValue(true, static_cast<double>(defaultPan));
   panSlider.setValue(static_cast<double>(defaultPan));
   panSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-  panSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 35, 18);
+  panSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 46, 18);
   panSlider.setTooltip(sidName + " SID Pan: -1 (left) to +1 (right)");
   addAndMakeVisible(panSlider);
 
@@ -4459,7 +4521,7 @@ void BreadbinEditor::setupVoiceEditor() {
   voiceEditorLabel.setColour(juce::Label::textColourId, juce::Colours::transparentBlack);
   addAndMakeVisible(voiceEditorLabel);
 
-  waveformLabel.setText("Wave:", juce::dontSendNotification);
+  waveformLabel.setText("Wave", juce::dontSendNotification);
   waveformLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
   waveformLabel.setFont(retroFont.withHeight(8.0f));
   addAndMakeVisible(waveformLabel);
@@ -4551,13 +4613,13 @@ void BreadbinEditor::setupVoiceEditor() {
   // Mod Offset slider (semitones for sync/ring mod modulator voice)
   modOffsetSlider.setDoubleClickReturnValue(true, 7.0);
   modOffsetSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-  modOffsetSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 35, 20);
+  modOffsetSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 46, 20);
   modOffsetSlider.setTooltip(
       "Modulator voice offset in semitones. Controls the pitch difference \n"
       "between carrier and modulator voices for Sync/Ring Mod effects.\n"
       "Default: 7 (perfect fifth). Set to 0 for no offset.");
   addAndMakeVisible(modOffsetSlider);
-  modOffsetLabel.setJustificationType(juce::Justification::centredRight);
+  modOffsetLabel.setJustificationType(juce::Justification::centredLeft);
   modOffsetLabel.setFont(boldFont.withHeight(11.0f));
   addAndMakeVisible(modOffsetLabel);
 
@@ -4745,36 +4807,94 @@ void BreadbinEditor::paint(juce::Graphics &g) {
   drawGlassPanel(leftSidPanelBounds);
   drawGlassPanel(rightSidPanelBounds);
   drawGlassPanel(voiceEditorPanelBounds);
-  drawGlassPanel(fxPanelBounds);
+  auto fxPanels = fxPanelBounds;
+  for (int i = 0; i < 3; ++i)
+    drawGlassPanel(fxPanels.removeFromLeft(fxPanelBounds.getWidth() / 3).reduced(2, 0));
   drawGlassPanel(dockPanelBounds);
   drawGlassPanel(footerPanelBounds);
 
-  // Compact logo in the top bar's reserved left area.
-  {
-    auto logo = juce::ImageCache::getFromMemory(BinaryData::logo_png,
-                                                BinaryData::logo_pngSize);
-    auto lb = titleLabel.getBounds().reduced(2, 3);
-    if (!lb.isEmpty()) {
-      auto lbf = lb.toFloat();
-      g.setColour(juce::Colour(0xAA05070A));
-      g.fillRoundedRectangle(lbf, 5.0f);
-      g.setColour(gm::ui::theme::cyan.withAlpha(0.45f));
-      g.drawRoundedRectangle(lbf, 5.0f, 1.0f);
-
-      if (logo.isValid()) {
-        g.drawImageWithin(logo, lb.getX() + 3, lb.getY() + 2,
-                          lb.getWidth() - 6, lb.getHeight() - 4,
-                          juce::RectanglePlacement::centred |
-                              juce::RectanglePlacement::onlyReduceInSize,
-                          false);
-      } else {
-        gm::ui::drawGlowText(g, "BREADBIN", retroFont.withHeight(8.0f),
-                             lbf.reduced(3.0f, 5.0f),
-                             gm::ui::theme::orange,
-                             juce::Justification::centred);
-      }
-    }
+  using namespace gm::ui::theme;
+  auto brand = titleLabel.getBounds().reduced(6, 3);
+  auto stripe = brand.removeFromBottom(3);
+  for (auto colour : {cyan, purple, mag, orange, gold}) {
+    g.setColour(colour);
+    g.fillRect(stripe.removeFromLeft(31));
   }
+  g.setColour(txt);
+  g.setFont(retroFont.withHeight(15.0f));
+  g.drawText("BREADBIN", brand, juce::Justification::centred);
+
+  // Tone down the sun behind the two banks without obscuring its stripes.
+  g.setColour(bg0.withAlpha(0.32f));
+  g.fillRect(monitorBounds.expanded(6, 0));
+  // Leave the sunset clear above the gate lamps and final stereo meters.
+  auto display = monitorBounds.reduced(4).removeFromBottom(88);
+  g.setColour(bg0.withAlpha(0.90f));
+  g.fillRoundedRectangle(display.toFloat(), 6);
+  display.reduce(10, 5);
+  g.setFont(monoFont.withHeight(11.0f));
+  auto lamps = display.removeFromTop(30);
+  for (int i = 0; i < 6; ++i) {
+    auto lamp = lamps.removeFromLeft(30).reduced(3, 1);
+    auto colour = i < 3 ? cyan : orange;
+    g.setColour((displayedGates & (1 << i)) ? colour : colour.withAlpha(0.18f));
+    g.fillRoundedRectangle(lamp.removeFromTop(5).toFloat(), 2);
+    g.setColour(txt);
+    g.drawText(juce::String(i + 1), lamp, juce::Justification::centred);
+  }
+  auto level = [&](const char* channel, float peak, juce::Colour colour) {
+    auto row = display.removeFromTop(20);
+    g.setColour(txt2);
+    g.drawText(channel, row.removeFromLeft(18), juce::Justification::centred);
+    const float db = juce::Decibels::gainToDecibels(peak, -48.0f);
+    for (int i = 0; i < 20; ++i) {
+      g.setColour(db > -48.0f + i * 2.4f ? colour : line);
+      g.fillRect(row.removeFromLeft(8).reduced(1, 6));
+    }
+  };
+  level("L", outputL, cyan);
+  level("R", outputR, orange);
+
+  auto caption = [&](int offset, const char* text, juce::Colour colour) {
+    g.setColour(colour);
+    g.setFont(boldFont.withHeight(13.0f));
+    g.drawText(text, voiceEditorPanelBounds.getX() + offset, voiceEditorPanelBounds.getY() + 7,
+               200, 24, juce::Justification::centredLeft);
+  };
+  caption(232, "PITCH & MODULATION", mag);
+  caption(458, "AMPLITUDE", grn);
+  g.setColour(line2);
+  for (int offset : {220, 446, 688})
+    g.fillRect(voiceEditorPanelBounds.getX() + offset, voiceEditorPanelBounds.getY() + 12,
+               1, voiceEditorPanelBounds.getHeight() - 24);
+
+  // Parameter previews use normalized slider travel, not measured audio.
+  auto envelope = [&](juce::Rectangle<int> plot, juce::Slider& attack, juce::Slider& decay,
+                      juce::Slider& sustain, juce::Slider& release, juce::Colour colour) {
+    auto norm = [](juce::Slider& control) {
+      return (float)control.valueToProportionOfLength(control.getValue());
+    };
+    g.setColour(inset);
+    g.fillRoundedRectangle(plot.toFloat(), 4);
+    auto b = plot.reduced(5, 4).toFloat();
+    float x = b.getX(), y = b.getBottom() - b.getHeight() * norm(sustain);
+    juce::Path shape;
+    shape.startNewSubPath(x, b.getBottom());
+    x += b.getWidth() * (0.04f + 0.25f * norm(attack));
+    shape.lineTo(x, b.getY());
+    x += b.getWidth() * (0.04f + 0.25f * norm(decay));
+    shape.lineTo(x, y);
+    shape.lineTo(b.getRight() - b.getWidth() * (0.04f + 0.25f * norm(release)), y);
+    shape.lineTo(b.getRight(), b.getBottom());
+    g.setColour(colour);
+    g.strokePath(shape, juce::PathStrokeType(1.5f));
+    shape.closeSubPath();
+    g.setColour(colour.withAlpha(0.10f));
+    g.fillPath(shape);
+  };
+  envelope(ampPlot, attackSlider, decaySlider, sustainSlider, releaseSlider, grn);
+  envelope(filterPlot, filterEnvAttackSlider, filterEnvDecaySlider, filterEnvSustainSlider,
+           filterEnvReleaseSlider, filterEnvEnableButton.getToggleState() ? grn : txt3);
 
   // Glow text headers for SID and voice editor sections
   // drawGlowText draws bloom passes then accent; the Label child renders sharp text on top.
@@ -4801,15 +4921,12 @@ void BreadbinEditor::paint(juce::Graphics &g) {
 }
 
 void BreadbinEditor::resizedContent() {
-  // OptionD layout plus a persistent footer — positioning only, no behavior changes.
-  // Content area: ~984 wide × 727 tall (1000x743 minus 8px padding each side).
-  // Region heights (sum = 687): topBar=46, towers=240, voiceEd=175, fx=104, dock=34, keyboard=88.
-  // 5 gaps × 8px = 40px. Total = 727px. ✓
+  // Fixed design canvas, scaled by the host editor.
   static constexpr int kGap      = 8;  // vertical gap between regions
   static constexpr int kTopBarH  = 46;
   static constexpr int kTowersH  = 240;
   static constexpr int kVoiceH   = 175;
-  static constexpr int kFxH      = 104;
+  static constexpr int kFxH      = 120;
   static constexpr int kDockH    = 48;
   static constexpr int kFooterH  = 28;
 
@@ -4826,7 +4943,8 @@ void BreadbinEditor::resizedContent() {
   auto towersRow = bounds.removeFromTop(kTowersH);
   {
     const int pad = 6;
-    const int sidWidth = (towersRow.getWidth() - pad) / 2;
+    const int sidWidth = (towersRow.getWidth() - 208 - pad * 2) / 2;
+    monitorBounds = towersRow.withSizeKeepingCentre(208, towersRow.getHeight());
     leftSidPanelBounds  = towersRow.withWidth(sidWidth);
     rightSidPanelBounds = towersRow.withX(towersRow.getRight() - sidWidth).withWidth(sidWidth);
   }
@@ -4862,7 +4980,7 @@ void BreadbinEditor::resizedContent() {
           juce::jmax(18.0f, (float)(keyboard.getWidth() - 2) / (float)whites));
   }
 
-  // Now lay out FX and dock controls using their stored rects
+  // Position FX and the feature dock.
   {
     auto fxArea   = fxPanelBounds;
     auto dockArea = dockPanelBounds;
@@ -4910,17 +5028,16 @@ void BreadbinEditor::resizedContent() {
 }
 
 void BreadbinEditor::layoutTopRow(juce::Rectangle<int> &bounds) {
-  // OptionD top bar: logo | divider | Engine seg | spacer |
-  //   Master slider+val | divider | preset stepper | CPU label | scaleSelector
+  // Brand, engine mode, master, patch browser, file actions and CPU.
   const int pad = 6;
   auto row = bounds.reduced(6, 1); // inner margin inside the glass panel
 
-  // Right side: CPU only. UI scale lives in the footer.
+  // Reserve the load indicator before placing the patch controls.
   cpuLoadLabel.setBounds(row.removeFromRight(52).withHeight(16).withY(row.getCentreY() - 8));
   row.removeFromRight(pad);
 
   // Left: logo area (drawn by paint(), reserve space)
-  auto logoBounds = row.removeFromLeft(96);
+  auto logoBounds = row.removeFromLeft(168);
   titleLabel.setBounds(logoBounds); // titleLabel occupies logo area
   row.removeFromLeft(pad);
 
@@ -4933,9 +5050,7 @@ void BreadbinEditor::layoutTopRow(juce::Rectangle<int> &bounds) {
   dualModeSelector.setBounds(row.removeFromLeft(110).withHeight(22).withY(row.getCentreY() - 11));
   row.removeFromLeft(pad);
 
-  // Spacer (flex:1 in JSX) — skip to master slider
-  // Place master vol in centre-right area
-  const int masterW = 86;
+  const int masterW = 138;
   masterVolLabel.setBounds(row.removeFromLeft(42).withHeight(16).withY(row.getCentreY() - 8));
   masterVolSlider.setBounds(row.removeFromLeft(masterW).withHeight(34).withY(row.getCentreY() - 17));
   row.removeFromLeft(pad);
@@ -4951,9 +5066,9 @@ void BreadbinEditor::layoutTopRow(juce::Rectangle<int> &bounds) {
   presetDirtyLabel.setBounds(row.removeFromLeft(14).withHeight(16).withY(row.getCentreY() - 8));
   presetNextButton.setBounds(row.removeFromLeft(20).reduced(0, 3));
   row.removeFromLeft(pad);
-  savePatchButton.setBounds(row.removeFromLeft(28).reduced(0, 3));
+  savePatchButton.setBounds(row.removeFromLeft(32).withSizeKeepingCentre(17, 17));
   row.removeFromLeft(pad / 2);
-  loadPatchButton.setBounds(row.removeFromLeft(28).reduced(0, 3));
+  loadPatchButton.setBounds(row.removeFromLeft(32).withSizeKeepingCentre(17, 17));
   row.removeFromLeft(pad);
 }
 
@@ -4978,229 +5093,108 @@ void BreadbinEditor::layoutFooter(juce::Rectangle<int> &bounds) {
   paraRetrigButton.setBounds(centreV(row.removeFromRight(54), 20));
   polyVoiceCountLabel.setBounds(
       row.removeFromRight(34).withHeight(16).withY(row.getCentreY() - 8));
-  polyMaxNotesSelector.setBounds(centreV(row.removeFromRight(42), 20));
-  voiceModeSelector.setBounds(centreV(row.removeFromRight(86), 20));
+  polyMaxNotesSelector.setBounds(centreV(row.removeFromRight(62), 20));
+  voiceModeSelector.setBounds(centreV(row.removeFromRight(116), 20));
 }
 
-void BreadbinEditor::layoutSidPanels(juce::Rectangle<int> &bounds) {
-  // OptionD SID towers: two equal columns with a 6px gap.
-  // Each column top→bottom: header (SID label + chip combo), voice-enable row,
-  //   FilterDisplay (~74px), Cutoff row, Reso row, bottom row (LP/BP/HP + Flt + Pan + Detune).
-  const int pad = 4;
-  const int gap = 6;
-  const int sidWidth = (bounds.getWidth() - gap) / 2;
-
-  // ----- LEFT SID -----
-  auto leftPanel = bounds.removeFromLeft(sidWidth).reduced(8, 6);
-
-  // Header row: SID label + chip selector
-  auto leftHeader = leftPanel.removeFromTop(20);
-  leftSIDLabel.setBounds(leftHeader.removeFromLeft(120));
-  leftChipSelector.setBounds(leftHeader.removeFromLeft(150));
-
-  leftPanel.removeFromTop(pad);
-
-  // Voice enable + button row (3 voice pairs)
-  auto leftVoicesRow = leftPanel.removeFromTop(24);
-  for (int i = 0; i < 3; ++i) {
-    leftVoiceEnables[i].setBounds(leftVoicesRow.removeFromLeft(20).reduced(0, 2));
-    leftVoiceButtons[i].setBounds(leftVoicesRow.removeFromLeft(52).reduced(0, 1));
-    if (i < 2) leftVoicesRow.removeFromLeft(pad);
-  }
-
-  leftPanel.removeFromTop(pad);
-
-  // FilterDisplay — ~85% column width × 74px (centred; small inset keeps it from bleeding edge)
-  {
-    auto fdRow = leftPanel.removeFromTop(74);
-    // Slim: match the cutoff/res controls' width (214) below, left-aligned (reveals the centre)
-    filterDisplay_L.setBounds(fdRow.withWidth(214));
-  }
-
-  leftPanel.removeFromTop(pad);
-
-  // Cutoff + Res: two usable rotary knobs side by side (label + knob + meter)
-  {
-    auto filterRow = leftPanel.removeFromTop(52);
-    const int knob = 50;
-    {
-      auto col = filterRow.removeFromLeft(46).withSizeKeepingCentre(46, 30);
-      leftCutoffLabel.setBounds(col.removeFromTop(15));
-      leftCutoffValueLabel.setBounds(col);
+void BreadbinEditor::layoutSidPanels(juce::Rectangle<int> &) {
+  for (bool left : {true, false}) {
+    auto area = (left ? leftSidPanelBounds : rightSidPanelBounds).reduced(10, 6);
+    auto header = area.removeFromTop(23);
+    (left ? leftSIDLabel : rightSIDLabel).setBounds(left ? header.removeFromLeft(116)
+                                                        : header.removeFromRight(116));
+    (left ? leftChipSelector : rightChipSelector).setBounds(header.reduced(3, 0));
+    auto voicesRow = area.removeFromTop(32);
+    const int voiceWidth = voicesRow.getWidth() / 3;
+    for (int i = 0; i < 3; ++i) {
+      auto cell = voicesRow.removeFromLeft(voiceWidth).reduced(3, 3);
+      (left ? leftVoiceEnables[i] : rightVoiceEnables[i]).setBounds(cell.removeFromLeft(21));
+      (left ? leftVoiceButtons[i] : rightVoiceButtons[i]).setBounds(cell);
     }
-    leftCutoffSlider.setBounds(filterRow.removeFromLeft(knob).withHeight(knob).withY(filterRow.getCentreY() - knob / 2));
-    cutoffRingL.setBounds(leftCutoffSlider.getBounds().expanded(6));
-    cutoffMeterL.setBounds(filterRow.removeFromLeft(6).reduced(0, 6));
-    filterRow.removeFromLeft(pad * 4);
-    {
-      auto col = filterRow.removeFromLeft(40).withSizeKeepingCentre(40, 30);
-      leftResonanceLabel.setBounds(col.removeFromTop(15));
-      leftResonanceValueLabel.setBounds(col);
+    (left ? filterDisplay_L : filterDisplay_R).setBounds(area.removeFromTop(80));
+    auto bottom = area.removeFromBottom(26);
+    (left ? leftPanLabel : rightPanLabel).setBounds(bottom.removeFromLeft(34));
+    (left ? leftPanSlider : rightPanSlider).setBounds(bottom.removeFromLeft(126));
+    bottom.removeFromLeft(9);
+    (left ? leftDetuneLabel : rightDetuneLabel).setBounds(bottom.removeFromLeft(52));
+    (left ? leftDetuneSlider : rightDetuneSlider).setBounds(bottom);
+
+    auto filter = [&](juce::Label& name, juce::Label& value, juce::Slider& knob,
+                      ModulationRing& ring, ModulationMeter& meter) {
+      auto labels = area.removeFromLeft(56).withSizeKeepingCentre(56, 34);
+      name.setBounds(labels.removeFromTop(17));
+      value.setBounds(labels);
+      knob.setBounds(area.removeFromLeft(62).withSizeKeepingCentre(62, 62));
+      ring.setBounds(knob.getBounds().expanded(5));
+      meter.setBounds(area.removeFromLeft(6).reduced(0, 11));
+      area.removeFromLeft(7);
+    };
+    if (left) {
+      filter(leftCutoffLabel, leftCutoffValueLabel, leftCutoffSlider, cutoffRingL, cutoffMeterL);
+      filter(leftResonanceLabel, leftResonanceValueLabel, leftResonanceSlider, resRingL, resMeterL);
+    } else {
+      filter(rightCutoffLabel, rightCutoffValueLabel, rightCutoffSlider, cutoffRingR, cutoffMeterR);
+      filter(rightResonanceLabel, rightResonanceValueLabel, rightResonanceSlider, resRingR, resMeterR);
     }
-    leftResonanceSlider.setBounds(filterRow.removeFromLeft(knob).withHeight(knob).withY(filterRow.getCentreY() - knob / 2));
-    resRingL.setBounds(leftResonanceSlider.getBounds().expanded(6));
-    resMeterL.setBounds(filterRow.removeFromLeft(6).reduced(0, 6));
+    auto modes = area.withSizeKeepingCentre(88, 46);
+    auto top = modes.removeFromTop(23);
+    (left ? leftLPButton : rightLPButton).setBounds(top.removeFromLeft(44));
+    (left ? leftBPButton : rightBPButton).setBounds(top);
+    (left ? leftHPButton : rightHPButton).setBounds(modes.removeFromLeft(44));
+    (left ? leftFilterEnableButton : rightFilterEnableButton).setBounds(modes);
   }
-
-  leftPanel.removeFromTop(pad);
-
-  // Bottom row: LP/BP/HP + Flt toggle | spacer | Pan slider + Detune slider
-  auto leftBottomRow = leftPanel.removeFromTop(22);
-  leftLPButton.setBounds(leftBottomRow.removeFromLeft(36).reduced(0, 1));
-  leftBPButton.setBounds(leftBottomRow.removeFromLeft(36).reduced(0, 1));
-  leftHPButton.setBounds(leftBottomRow.removeFromLeft(36).reduced(0, 1));
-  leftFilterEnableButton.setBounds(leftBottomRow.removeFromLeft(38).reduced(0, 1));
-  leftBottomRow.removeFromLeft(pad);
-  leftPanLabel.setBounds(leftBottomRow.removeFromLeft(28).withHeight(14).withY(leftBottomRow.getCentreY() - 7));
-  leftPanSlider.setBounds(leftBottomRow.removeFromLeft(60).withHeight(20).withY(leftBottomRow.getCentreY() - 10));
-  leftBottomRow.removeFromLeft(pad);
-  leftDetuneLabel.setBounds(leftBottomRow.removeFromLeft(36).withHeight(14).withY(leftBottomRow.getCentreY() - 7));
-  leftDetuneSlider.setBounds(leftBottomRow.withHeight(20).withY(leftBottomRow.getCentreY() - 10));
-
-  bounds.removeFromLeft(gap);
-
-  // ----- RIGHT SID -----
-  auto rightPanel = bounds.removeFromLeft(sidWidth).reduced(8, 6);
-
-  // Header row: SID label + chip selector — right-justified to mirror the left tower
-  // (label hugs the outer-right edge, combo just inside it).
-  auto rightHeader = rightPanel.removeFromTop(20);
-  rightSIDLabel.setBounds(rightHeader.removeFromRight(120));
-  rightChipSelector.setBounds(rightHeader.removeFromRight(150));
-
-  rightPanel.removeFromTop(pad);
-
-  // Voice enable + button row (voices 4-6) — right-justified to mirror the left tower
-  auto rightVoicesRow = rightPanel.removeFromTop(24);
-  auto vrow = rightVoicesRow.removeFromRight(3 * (20 + 52) + 2 * pad);
-  for (int i = 0; i < 3; ++i) {
-    rightVoiceEnables[i].setBounds(vrow.removeFromLeft(20).reduced(0, 2));
-    rightVoiceButtons[i].setBounds(vrow.removeFromLeft(52).reduced(0, 1));
-    if (i < 2) vrow.removeFromLeft(pad);
-  }
-
-  rightPanel.removeFromTop(pad);
-
-  // FilterDisplay — ~85% column width × 74px (centred; small inset keeps it from bleeding edge)
-  {
-    auto fdRow = rightPanel.removeFromTop(74);
-    // Slim: match the cutoff/res controls' width (214) below, right-aligned (reveals the centre)
-    filterDisplay_R.setBounds(fdRow.removeFromRight(214));
-  }
-
-  rightPanel.removeFromTop(pad);
-
-  // Cutoff + Res: two usable rotary knobs side by side, right-justified (mirrors left tower)
-  {
-    auto filterRow = rightPanel.removeFromTop(52);
-    auto group = filterRow.removeFromRight(214);
-    const int knob = 50;
-    {
-      auto col = group.removeFromLeft(46).withSizeKeepingCentre(46, 30);
-      rightCutoffLabel.setBounds(col.removeFromTop(15));
-      rightCutoffValueLabel.setBounds(col);
-    }
-    rightCutoffSlider.setBounds(group.removeFromLeft(knob).withHeight(knob).withY(group.getCentreY() - knob / 2));
-    cutoffRingR.setBounds(rightCutoffSlider.getBounds().expanded(6));
-    cutoffMeterR.setBounds(group.removeFromLeft(6).reduced(0, 6));
-    group.removeFromLeft(pad * 4);
-    {
-      auto col = group.removeFromLeft(40).withSizeKeepingCentre(40, 30);
-      rightResonanceLabel.setBounds(col.removeFromTop(15));
-      rightResonanceValueLabel.setBounds(col);
-    }
-    rightResonanceSlider.setBounds(group.removeFromLeft(knob).withHeight(knob).withY(group.getCentreY() - knob / 2));
-    resRingR.setBounds(rightResonanceSlider.getBounds().expanded(6));
-    resMeterR.setBounds(group.removeFromLeft(6).reduced(0, 6));
-  }
-
-  rightPanel.removeFromTop(pad);
-
-  // Bottom row: LP/BP/HP + Flt toggle | Pan | Detune
-  auto rightBottomRow = rightPanel.removeFromTop(22);
-  rightLPButton.setBounds(rightBottomRow.removeFromLeft(36).reduced(0, 1));
-  rightBPButton.setBounds(rightBottomRow.removeFromLeft(36).reduced(0, 1));
-  rightHPButton.setBounds(rightBottomRow.removeFromLeft(36).reduced(0, 1));
-  rightFilterEnableButton.setBounds(rightBottomRow.removeFromLeft(38).reduced(0, 1));
-  rightBottomRow.removeFromLeft(pad);
-  rightPanLabel.setBounds(rightBottomRow.removeFromLeft(28).withHeight(14).withY(rightBottomRow.getCentreY() - 7));
-  rightPanSlider.setBounds(rightBottomRow.removeFromLeft(60).withHeight(20).withY(rightBottomRow.getCentreY() - 10));
-  rightBottomRow.removeFromLeft(pad);
-  rightDetuneLabel.setBounds(rightBottomRow.removeFromLeft(36).withHeight(14).withY(rightBottomRow.getCentreY() - 7));
-  rightDetuneSlider.setBounds(rightBottomRow.withHeight(20).withY(rightBottomRow.getCentreY() - 10));
 }
 
 void BreadbinEditor::layoutVoiceEditor(juce::Rectangle<int> &bounds) {
-  // OptionD Voice Editor: receives voiceEditorPanelBounds directly.
-  // Header: Voice Editor label + voice selector combo + wave selector + Ring/Sync/Flt toggles + voice preset save/load.
-  // Body: 3 columns separated by thin dividers:
-  //   [Pulse-Width, Glide, Mod-offset sliders] | [Amp ADSR] | [Filter Envelope: toggle + ADSR + Amount]
-  const int pad = 4;
-  const int colGap = 12;
+  auto area = bounds.reduced(10, 7);
+  auto osc = area.removeFromLeft(202);
+  area.removeFromLeft(16);
+  auto pitch = area.removeFromLeft(210);
+  area.removeFromLeft(16);
+  auto col2 = area.removeFromLeft(226);
+  area.removeFromLeft(16);
+  auto col3 = area;
+  auto header = osc.removeFromTop(24);
+  voiceEditorLabel.setBounds(header.removeFromLeft(130));
+  saveVoiceButton.setBounds(header.removeFromLeft(32).withSizeKeepingCentre(16, 16));
+  loadVoiceButton.setBounds(header.withSizeKeepingCentre(16, 16));
+  osc.removeFromTop(6);
+  auto presets = osc.removeFromTop(24);
+  presetLabel.setBounds(presets.removeFromLeft(52));
+  presetSelector.setBounds(presets);
+  osc.removeFromTop(9);
+  auto wave = osc.removeFromTop(24);
+  waveformLabel.setBounds(wave.removeFromLeft(52));
+  waveformSelector.setBounds(wave);
+  osc.removeFromTop(12);
+  auto switches = osc.removeFromTop(26);
+  ringModButton.setBounds(switches.removeFromLeft(66));
+  syncButton.setBounds(switches.removeFromLeft(68));
+  voiceFilterButton.setBounds(switches);
 
-  auto area = bounds.reduced(8, 6);
-
-  // --- Header row ---
-  auto header = area.removeFromTop(22);
-  voiceEditorLabel.setBounds(header.removeFromLeft(100));
-  header.removeFromLeft(pad);
-  presetSelector.setBounds(header.removeFromLeft(120).withHeight(20).withY(header.getCentreY() - 10));
-  header.removeFromLeft(pad);
-  saveVoiceButton.setBounds(header.removeFromLeft(24).reduced(0, 1));
-  header.removeFromLeft(pad / 2);
-  loadVoiceButton.setBounds(header.removeFromLeft(24).reduced(0, 1));
-  header.removeFromLeft(pad * 2);
-  waveformLabel.setBounds(header.removeFromLeft(36).withHeight(14).withY(header.getCentreY() - 7));
-  waveformSelector.setBounds(header.removeFromLeft(110).withHeight(20).withY(header.getCentreY() - 10));
-  header.removeFromLeft(pad * 3);
-  ringModButton.setBounds(header.removeFromLeft(48).reduced(0, 1));
-  header.removeFromLeft(pad / 2);
-  syncButton.setBounds(header.removeFromLeft(48).reduced(0, 1));
-  header.removeFromLeft(pad / 2);
-  voiceFilterButton.setBounds(header.removeFromLeft(40).reduced(0, 1));
-  header.removeFromLeft(pad);
-  presetLabel.setBounds(header.removeFromLeft(28).withHeight(14).withY(header.getCentreY() - 7));
-
-  area.removeFromTop(pad);
-
-  // --- Body: 3 columns ---
-  // Divide remaining area into 3 columns
-  const int bodyH = area.getHeight();
-  const int totalColW = area.getWidth() - colGap * 2;
-  // Col1 ~flex:1.4, col2 and col3 each ~flex:1
-  const int col1W = (totalColW * 42) / 100; // ~42%
-  const int col23W = (totalColW * 29) / 100; // ~29% each (remainder)
-
-  auto col1 = area.removeFromLeft(col1W);
-  area.removeFromLeft(colGap);
-  auto col2 = area.removeFromLeft(col23W);
-  area.removeFromLeft(colGap);
-  auto col3 = area; // remainder
-
-  // --- Col1: Pulse Width, Glide, Mod-offset sliders ---
-  const int sliderRowH = 22;
-  const int labelW = 54;
-
-  auto pwRow = col1.removeFromTop(sliderRowH);
-  pwLabel.setBounds(pwRow.removeFromLeft(labelW).withHeight(14).withY(pwRow.getCentreY() - 7));
-  pwMeter.setBounds(pwRow.removeFromRight(6).reduced(0, 4));
+  pitch.removeFromTop(27);
+  auto place = [&](juce::Label& label, juce::Slider& slider) {
+    auto row = pitch.removeFromTop(39);
+    label.setBounds(row.removeFromTop(15));
+    slider.setBounds(row);
+  };
+  place(pwLabel, pulseWidthSlider);
+  place(glideTimeLabel, glideTimeSlider);
+  place(modOffsetLabel, modOffsetSlider);
+  auto meters = pulseWidthSlider.getBounds();
+  pwMeter.setBounds(meters.removeFromRight(6));
+  pitchMeter.setBounds(meters.removeFromRight(6));
+  pulseWidthSlider.setBounds(meters);
   pwRing.setBounds(pwMeter.getBounds().withSizeKeepingCentre(24, 24));
-  pitchMeter.setBounds(pwRow.removeFromRight(6).reduced(0, 4));
   pitchRing.setBounds(pitchMeter.getBounds().withSizeKeepingCentre(24, 24));
-  pulseWidthSlider.setBounds(pwRow.withHeight(20).withY(pwRow.getCentreY() - 10));
-  col1.removeFromTop(pad);
 
-  auto glideRow = col1.removeFromTop(sliderRowH);
-  glideTimeLabel.setBounds(glideRow.removeFromLeft(labelW).withHeight(14).withY(glideRow.getCentreY() - 7));
-  glideTimeSlider.setBounds(glideRow.withHeight(20).withY(glideRow.getCentreY() - 10));
-  col1.removeFromTop(pad);
-
-  auto modRow = col1.removeFromTop(sliderRowH);
-  modOffsetLabel.setBounds(modRow.removeFromLeft(labelW).withHeight(14).withY(modRow.getCentreY() - 7));
-  modOffsetSlider.setBounds(modRow.withHeight(20).withY(modRow.getCentreY() - 10));
-
-  // --- Col2: Amp ADSR (label + 4 vertical sliders) ---
-  const int adsrLabelH = 14;
+  const int pad = 3;
+  col2.removeFromTop(24);
+  ampPlot = col2.removeFromTop(30);
+  filterEnvEnableButton.setBounds(col3.removeFromTop(24));
+  filterPlot = col3.removeFromTop(30);
+  // Amplitude ADSR
+  const int adsrLabelH = 16;
   const int adsrH = col2.getHeight() - adsrLabelH - pad;
   const int adsrW = col2.getWidth() / 4;
   int ax = col2.getX();
@@ -5215,12 +5209,7 @@ void BreadbinEditor::layoutVoiceEditor(juce::Rectangle<int> &bounds) {
   releaseLabel.setBounds(ax + adsrW*3,  ay, adsrW, adsrLabelH);
   releaseSlider.setBounds(ax + adsrW*3, ay + adsrLabelH + pad, adsrW, adsrH);
 
-  // --- Col3: Filter Envelope (toggle + ADSR + Amount knob) ---
-  // Toggle
-  filterEnvEnableButton.setBounds(col3.removeFromTop(20));
-  col3.removeFromTop(pad);
-
-  // 4 ADSR sliders + amount knob side by side
+  // Filter envelope
   const int feH = col3.getHeight();
   const int feAdsrW = col3.getWidth() / 5; // 4 sliders + amount
   int fx = col3.getX();
@@ -5240,8 +5229,6 @@ void BreadbinEditor::layoutVoiceEditor(juce::Rectangle<int> &bounds) {
 
 void BreadbinEditor::layoutBottomControls(juce::Rectangle<int> fxArea,
                                           juce::Rectangle<int> dockArea) {
-  // OptionD region 4 (FX chain) + region 5 (Dock).
-  // Filter envelope controls are now in layoutVoiceEditor (col3).
   // SID overlay labels are positioned relative to their target controls.
   const int pad = 4;
 
@@ -5260,46 +5247,41 @@ void BreadbinEditor::layoutBottomControls(juce::Rectangle<int> fxArea,
   overlayAt(sidOverlayRes, leftResonanceSlider);
 
   // ---- FX Chain panel ----
-  // 3 rows: Chorus, Delay, Reverb — each a full-width horizontal strip
-  auto fx = fxArea.reduced(8, 4);
-  const int fxRowH = (fx.getHeight() - pad * 2) / 3;
-
+  // Each processor gets a dedicated bank with a persistent bypass control.
+  auto fx = fxArea;
+  const int bankWidth = fx.getWidth() / 3;
   auto layoutFxRow = [&](juce::Rectangle<int> row,
                           juce::ToggleButton &enableBtn,
                           juce::Label &l1, juce::Slider &s1,
                           juce::Label &l2, juce::Slider &s2,
                           juce::Label &l3, juce::Slider &s3,
                           juce::Label *l4 = nullptr, juce::Slider *s4 = nullptr) {
-    const int cH = row.getHeight();
-    enableBtn.setBounds(row.removeFromLeft(68).withHeight(20).withY(row.getCentreY() - 10));
-    row.removeFromLeft(pad);
-    auto placeSlider = [&](juce::Label &lbl, juce::Slider &sl, int lw, int sw) {
-      lbl.setBounds(row.removeFromLeft(lw).withHeight(13).withY(row.getCentreY() - 7));
-      sl.setBounds(row.removeFromLeft(sw).withHeight(std::min(cH, 20)).withY(row.getCentreY() - 10));
-      row.removeFromLeft(pad);
+    row = row.reduced(10, 4);
+    enableBtn.setBounds(row.removeFromTop(22));
+    const int width = row.getWidth() / (l4 ? 4 : 3);
+    auto placeKnob = [&](juce::Label& label, juce::Slider& knob) {
+      auto cell = row.removeFromLeft(width);
+      label.setBounds(cell.removeFromTop(16));
+      knob.setBounds(cell.withSizeKeepingCentre(62, cell.getHeight()));
     };
-    const int flexW = (row.getWidth() - (l4 ? 4 : 3) * (pad + 30)) / (l4 ? 4 : 3);
-    placeSlider(l1, s1, 36, flexW);
-    placeSlider(l2, s2, 36, flexW);
-    placeSlider(l3, s3, 32, flexW);
-    if (l4 && s4)
-      placeSlider(*l4, *s4, 28, flexW);
+    placeKnob(l1, s1);
+    placeKnob(l2, s2);
+    placeKnob(l3, s3);
+    if (l4 && s4) placeKnob(*l4, *s4);
   };
 
-  auto chorusRow = fx.removeFromTop(fxRowH);
+  auto chorusRow = fx.removeFromLeft(bankWidth);
   layoutFxRow(chorusRow, chorusEnableButton,
               chorusRateLabel, chorusRateSlider,
               chorusDepthLabel, chorusDepthSlider,
               chorusMixLabel, chorusMixSlider);
-  fx.removeFromTop(pad);
 
-  auto delayRow = fx.removeFromTop(fxRowH);
+  auto delayRow = fx.removeFromLeft(bankWidth);
   layoutFxRow(delayRow, delayEnableButton,
               delayTimeLLabel, delayTimeLSlider,
               delayTimeRLabel, delayTimeRSlider,
               delayFBLabel, delayFeedbackSlider,
               &delayMixLabel, &delayMixSlider);
-  fx.removeFromTop(pad);
 
   auto reverbRow = fx;
   layoutFxRow(reverbRow, reverbEnableButton,
@@ -5324,22 +5306,22 @@ void BreadbinEditor::layoutBottomControls(juce::Rectangle<int> fxArea,
   arpPatternSelector.setBounds(centreV(mainRow.removeFromLeft(86), 20));
   mainRow.removeFromLeft(pad);
   arpRateLabel.setBounds(mainRow.removeFromLeft(30).withHeight(13).withY(mainRow.getCentreY() - 7));
-  arpRateSlider.setBounds(centreV(mainRow.removeFromLeft(84), 20));
+  arpRateSlider.setBounds(centreV(mainRow.removeFromLeft(110), 20));
   mainRow.removeFromLeft(pad);
   arpOctaveLabel.setText("Oct", juce::dontSendNotification);
   arpOctaveLabel.setBounds(mainRow.removeFromLeft(26).withHeight(13).withY(mainRow.getCentreY() - 7));
-  arpOctaveSelector.setBounds(centreV(mainRow.removeFromLeft(56), 20));
+  arpOctaveSelector.setBounds(centreV(mainRow.removeFromLeft(80), 20));
 
   clockModeSelector.setBounds(centreV(mainRow.removeFromRight(65), 20));
-  clockModeLabel.setBounds(mainRow.removeFromRight(36).withHeight(13).withY(mainRow.getCentreY() - 7));
+  clockModeLabel.setBounds(mainRow.removeFromRight(48).withHeight(13).withY(mainRow.getCentreY() - 7));
   mainRow.removeFromRight(pad);
 
-  const int btnH = 20;
-  auto digiBtnBounds  = mainRow.removeFromRight(56); mainRow.removeFromRight(pad);
-  auto sidBtnBounds   = mainRow.removeFromRight(75); mainRow.removeFromRight(pad);
-  auto chordBtnBounds = mainRow.removeFromRight(62); mainRow.removeFromRight(pad);
-  auto wtBtnBounds    = mainRow.removeFromRight(80); mainRow.removeFromRight(pad);
-  auto modBtnBounds   = mainRow.removeFromRight(86);
+  const int btnH = 25;
+  auto digiBtnBounds  = mainRow.removeFromRight(66); mainRow.removeFromRight(pad);
+  auto sidBtnBounds   = mainRow.removeFromRight(90); mainRow.removeFromRight(pad);
+  auto chordBtnBounds = mainRow.removeFromRight(70); mainRow.removeFromRight(pad);
+  auto wtBtnBounds    = mainRow.removeFromRight(90); mainRow.removeFromRight(pad);
+  auto modBtnBounds   = mainRow.removeFromRight(97);
   digiButton.setBounds(centreV(digiBtnBounds, btnH));
   sidPlayerButton.setBounds(centreV(sidBtnBounds, btnH));
   chordMemoryButton.setBounds(centreV(chordBtnBounds, btnH));

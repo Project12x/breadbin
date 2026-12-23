@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # CPM for dependency management
-set(CPM_DOWNLOAD_VERSION 0.38.1)
+set(CPM_DOWNLOAD_VERSION 0.43.2)
 if(NOT EXISTS "${CMAKE_BINARY_DIR}/cmake/CPM.cmake")
     file(DOWNLOAD
         "https://github.com/cpm-cmake/CPM.cmake/releases/download/v${CPM_DOWNLOAD_VERSION}/CPM.cmake"
@@ -14,10 +14,14 @@ if(NOT EXISTS "${CMAKE_BINARY_DIR}/cmake/CPM.cmake")
 endif()
 include(${CMAKE_BINARY_DIR}/cmake/CPM.cmake)
 
-# JUCE 8
+# JUCE 9.0.6, pinned to the release tag commit (verified 2026-11-26).
+# Upstream: https://github.com/juce-framework/JUCE @ 654bdbc7a9db0dae90849b44abe91f339e9f0768
+# Reuse mode: dependency. Breadbin selects JUCE's AGPLv3 option because the project
+# directly compiles GPL-2.0-or-later libsidplayfp/reSIDfp; the combined work is AGPL-3.0-only.
+# BREAKING_CHANGES.md 9.0.1-9.0.6 reviewed: none touch APIs Breadbin uses.
 CPMAddPackage(
     NAME JUCE
-    GIT_TAG 8.0.4
+    GIT_TAG 654bdbc7a9db0dae90849b44abe91f339e9f0768
     GITHUB_REPOSITORY juce-framework/JUCE
     OPTIONS
         "JUCE_BUILD_EXTRAS OFF"
@@ -26,87 +30,134 @@ CPMAddPackage(
 
 # melatonin_blur (frosted-glass blur, MIT). JUCE module — fetch into a folder literally named
 # "melatonin_blur" so juce_add_module finds melatonin_blur.h (CPM's "-src" suffix breaks that).
+# Pinned to main @ fcc18578 (2026-05-25, verified 2026-11-26): v1.4 (2024-10) predates the
+# Direct2D-aware caching and stroked-path transform fixes that JUCE 8+/9's Windows renderer needs.
 include(FetchContent)
 FetchContent_Declare(melatonin_blur
     GIT_REPOSITORY https://github.com/sudara/melatonin_blur.git
-    GIT_TAG v1.4
+    GIT_TAG fcc18578d9db3f9400c74ee1bb2eb1070ee959f9
     SOURCE_DIR "${CMAKE_BINARY_DIR}/melatonin_blur")
 FetchContent_MakeAvailable(melatonin_blur)
 
-# libsidplayfp (for reSIDfp + full player engine)
-# Use release tarball (not git) because it includes pre-built .bin files
-# (psiddrv.bin, sidplayer1.bin, sidplayer2.bin) generated from 6502 assembly
+# libsidplayfp 3.1.2 (player engine) + libresidfp 1.3.0 (reSIDfp, split out of libsidplayfp in 3.0).
+# Release tarballs (not git) because they ship the pre-built 6502 .bin drivers. Verified 2026-11-26:
+#   https://github.com/libsidplayfp/libsidplayfp/releases/tag/v3.1.2  GPL-2.0-or-later
+#   https://github.com/libsidplayfp/libresidfp/releases/tag/v1.3.0    GPL-2.0-or-later
+# Reuse mode: dependency (sources compiled into the static breadbin_sid target below).
 CPMAddPackage(
     NAME libsidplayfp
-    VERSION 2.16.0
-    URL https://github.com/libsidplayfp/libsidplayfp/releases/download/v2.16.0/libsidplayfp-2.16.0.tar.gz
+    VERSION 3.1.2
+    URL https://github.com/libsidplayfp/libsidplayfp/releases/download/v3.1.2/libsidplayfp-3.1.2.tar.gz
+    URL_HASH SHA256=6d16c20e523ac4d3e385531dafe247a830b59bcb4eb73a557f15cf4e7ae6da84
+    DOWNLOAD_ONLY YES
+)
+CPMAddPackage(
+    NAME libresidfp
+    VERSION 1.3.0
+    URL https://github.com/libsidplayfp/libresidfp/releases/download/v1.3.0/libresidfp-1.3.0.tar.gz
+    URL_HASH SHA256=6de8880dcfc11b993107f71b538262f08ae07fd0e595297ce776f641b5435b38
     DOWNLOAD_ONLY YES
 )
 
-set(GHOSTMOON_OSS_DIR "C:/Users/estee/Desktop/My Stuff/Code/Antigravity/ghostmoongpl"
-    CACHE PATH "Path to the ghostmoon-oss repo")
-add_subdirectory("${GHOSTMOON_OSS_DIR}" "${CMAKE_BINARY_DIR}/ghostmoon_oss-build")
+# ghostmoon-oss (MIT + LGPL-2.1 per file), pinned so the build is reproducible without a local
+# checkout. Upstream: https://github.com/Project12x/ghostmoongpl @ 4a214505 (master, 2026-06-10).
+# For live co-development set GHOSTMOON_OSS_DIR to a local checkout; it then takes precedence.
+set(GHOSTMOON_OSS_DIR "" CACHE PATH "Optional local ghostmoon-oss checkout (overrides the pin)")
+if(GHOSTMOON_OSS_DIR)
+    add_subdirectory("${GHOSTMOON_OSS_DIR}" "${CMAKE_BINARY_DIR}/ghostmoon_oss-build")
+else()
+    CPMAddPackage(
+        NAME ghostmoon_oss
+        GITHUB_REPOSITORY Project12x/ghostmoongpl
+        GIT_TAG 4a214505bdf31d6de25c3533d524973846da3c1a
+        OPTIONS "GHOSTMOON_OSS_BUILD_TESTS OFF"
+    )
+endif()
 
-set(GHOSTMOON_TOOLS_INCLUDE_DIR "C:/Users/estee/Desktop/My Stuff/Code/Antigravity/ghostmoon/tools/include"
+set(GHOSTMOON_TOOLS_INCLUDE_DIR "D:/Code/ghostmoon/tools/include"
     CACHE PATH "Path to ghostmoon profiling/test tool headers")
 
-# Collect reSIDfp source files
-set(RESIDFP_DIR "${libsidplayfp_SOURCE_DIR}/src/builders/residfp-builder/residfp")
+# --- SID emulation: reSIDfp + libsidplayfp compiled once into a static library ---
+# The autotools .in templates are generated here instead of hand-maintained stubs.
+set(RESIDFP_DIR "${libresidfp_SOURCE_DIR}/src")
+set(SID_GEN_DIR "${CMAKE_BINARY_DIR}/sid_generated")
+set(PACKAGE_VERSION "1.3.0")
+set(RESIDFP_BRANCH_HINTS 0)
+set(HAVE_BUILTIN_EXPECT 0)
+set(RESIDFP_INLINING 1)
+set(RESIDFP_INLINE inline)
+configure_file("${RESIDFP_DIR}/siddefs-fp.h.in" "${SID_GEN_DIR}/siddefs-fp.h" @ONLY)
+set(LIB_MAJOR 1)
+set(LIB_MINOR 3)
+set(LIB_LEVEL 0)
+configure_file("${RESIDFP_DIR}/residfp/sidversion.h.in" "${SID_GEN_DIR}/residfp/sidversion.h" @ONLY)
+set(LIB_MAJOR 3)
+set(LIB_MINOR 1)
+set(LIB_LEVEL 2)
+configure_file("${libsidplayfp_SOURCE_DIR}/src/sidplayfp/sidversion.h.in"
+               "${SID_GEN_DIR}/sidplayfp/sidversion.h" @ONLY)
+
 file(GLOB RESIDFP_SOURCES
     "${RESIDFP_DIR}/*.cpp"
-    "${RESIDFP_DIR}/*.h"
+    "${RESIDFP_DIR}/version.cc"
     "${RESIDFP_DIR}/resample/*.cpp"
-    "${RESIDFP_DIR}/resample/*.h"
+    "${RESIDFP_DIR}/residfp/residfp.cpp"
 )
-# Exclude test file (uses deprecated std::auto_ptr)
 list(FILTER RESIDFP_SOURCES EXCLUDE REGEX "test\\.cpp$")
 
-# libsidplayfp player engine sources (C64 machine emulator, SID tune loader, player)
+# libsidplayfp player engine sources (C64 machine emulator, SID tune loader, player).
+# 3.x dropped mixer.cpp and the MD5 utils (now header-only hashlib).
 set(SIDPLAYFP_SRC "${libsidplayfp_SOURCE_DIR}/src")
 set(SIDPLAYFP_SOURCES
-    # Core engine
     ${SIDPLAYFP_SRC}/EventScheduler.cpp
     ${SIDPLAYFP_SRC}/player.cpp
-    ${SIDPLAYFP_SRC}/mixer.cpp
     ${SIDPLAYFP_SRC}/simpleMixer.cpp
     ${SIDPLAYFP_SRC}/psiddrv.cpp
     ${SIDPLAYFP_SRC}/reloc65.cpp
     ${SIDPLAYFP_SRC}/sidemu.cpp
-    # Public API
     ${SIDPLAYFP_SRC}/sidplayfp/sidplayfp.cpp
     ${SIDPLAYFP_SRC}/sidplayfp/SidConfig.cpp
     ${SIDPLAYFP_SRC}/sidplayfp/SidInfo.cpp
     ${SIDPLAYFP_SRC}/sidplayfp/SidTune.cpp
     ${SIDPLAYFP_SRC}/sidplayfp/SidTuneInfo.cpp
     ${SIDPLAYFP_SRC}/sidplayfp/sidbuilder.cpp
-    # Builder bridge (reSIDfp)
     ${SIDPLAYFP_SRC}/builders/residfp-builder/residfp-builder.cpp
     ${SIDPLAYFP_SRC}/builders/residfp-builder/residfp-emu.cpp
-    # C64 machine
     ${SIDPLAYFP_SRC}/c64/c64.cpp
     ${SIDPLAYFP_SRC}/c64/mmu.cpp
-    # CPU (6502)
     ${SIDPLAYFP_SRC}/c64/CPU/mos6510.cpp
     ${SIDPLAYFP_SRC}/c64/CPU/mos6510debug.cpp
-    # CIA
     ${SIDPLAYFP_SRC}/c64/CIA/SerialPort.cpp
     ${SIDPLAYFP_SRC}/c64/CIA/interrupt.cpp
     ${SIDPLAYFP_SRC}/c64/CIA/mos652x.cpp
     ${SIDPLAYFP_SRC}/c64/CIA/timer.cpp
     ${SIDPLAYFP_SRC}/c64/CIA/tod.cpp
-    # VIC-II
     ${SIDPLAYFP_SRC}/c64/VIC_II/mos656x.cpp
-    # Tune loaders
     ${SIDPLAYFP_SRC}/sidtune/MUS.cpp
     ${SIDPLAYFP_SRC}/sidtune/PSID.cpp
     ${SIDPLAYFP_SRC}/sidtune/SidTuneBase.cpp
     ${SIDPLAYFP_SRC}/sidtune/SidTuneTools.cpp
     ${SIDPLAYFP_SRC}/sidtune/p00.cpp
     ${SIDPLAYFP_SRC}/sidtune/prg.cpp
-    # Utils
-    ${SIDPLAYFP_SRC}/utils/MD5/MD5.cpp
-    ${SIDPLAYFP_SRC}/utils/md5Factory.cpp
 )
+
+add_library(breadbin_sid STATIC ${RESIDFP_SOURCES} ${SIDPLAYFP_SOURCES})
+target_compile_features(breadbin_sid PUBLIC cxx_std_20)
+target_include_directories(breadbin_sid
+    PUBLIC
+        "${SID_GEN_DIR}"
+        "${RESIDFP_DIR}"
+        "${SIDPLAYFP_SRC}"
+    PRIVATE
+        src/residfp            # stub autotools config.h for libsidplayfp
+        "${SIDPLAYFP_SRC}/builders/residfp-builder"
+)
+# HAVE_CONFIG_H only for libsidplayfp sources (not JUCE, which has its own pnglib config.h)
+set_source_files_properties(${SIDPLAYFP_SOURCES} PROPERTIES COMPILE_DEFINITIONS HAVE_CONFIG_H)
+if(MSVC)
+    # /Zc:__cplusplus is PUBLIC because siddefs-fp.h (included by SIDEngine.cpp) checks __cplusplus.
+    target_compile_options(breadbin_sid PRIVATE /FS /W0 PUBLIC /Zc:__cplusplus)
+endif()
 
 # Plugin sources
 set(PLUGIN_SOURCES
@@ -118,7 +169,6 @@ set(PLUGIN_SOURCES
     src/SIDEngine.h
     src/SidFilePlayer.cpp
     src/SidFilePlayer.h
-    src/residfp/version.cc
 )
 
 # Add binary assets (background image, fonts)
@@ -142,44 +192,28 @@ juce_add_plugin(Breadbin
     PLUGIN_MANUFACTURER_CODE Estw
     PLUGIN_CODE Bred
     FORMATS VST3 Standalone
+    BUNDLE_ID "com.ericsteenwerth.breadbin"
     PRODUCT_NAME "Breadbin"
     DESCRIPTION "C64 Dual SID Synthesizer"
 )
 
-target_sources(Breadbin PRIVATE
-    ${PLUGIN_SOURCES}
-    ${RESIDFP_SOURCES}
-    ${SIDPLAYFP_SOURCES}
-)
+target_sources(Breadbin PRIVATE ${PLUGIN_SOURCES})
 
 target_include_directories(Breadbin PRIVATE
-    # Local config headers (must come FIRST to override missing .in templates)
-    src/residfp
-    ${libsidplayfp_SOURCE_DIR}/src
-    ${libsidplayfp_SOURCE_DIR}/src/builders/residfp-builder
-    ${RESIDFP_DIR}
-    ${RESIDFP_DIR}/resample
     ${GHOSTMOON_TOOLS_INCLUDE_DIR}
     src
 )
 
-# ASIO Support (Windows standalone)
+# ASIO support (Windows standalone). JUCE 9 bundles the required ASIO SDK headers,
+# so an external Steinberg SDK installation is no longer necessary.
 if(WIN32)
-    set(ASIO_SDK_PATH "C:/SDKs/asiosdk/ASIOSDK" CACHE PATH "Path to Steinberg ASIO SDK")
-    if(EXISTS "${ASIO_SDK_PATH}/common/asio.h")
-        message(STATUS "ASIO SDK found at ${ASIO_SDK_PATH}")
-        target_compile_definitions(Breadbin PUBLIC JUCE_ASIO=1)
-        target_include_directories(Breadbin PRIVATE "${ASIO_SDK_PATH}/common")
-    else()
-        message(WARNING "ASIO SDK not found at ${ASIO_SDK_PATH}/common/asio.h - building without ASIO support")
-    endif()
+    target_compile_definitions(Breadbin PUBLIC JUCE_ASIO=1)
 endif()
 
 target_compile_definitions(Breadbin PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0
     # Disable plugin host formats that cause compile issues on Windows
     JUCE_PLUGINHOST_LV2=0
     JUCE_PLUGINHOST_AU=0
@@ -187,11 +221,6 @@ target_compile_definitions(Breadbin PUBLIC
     HB_MUTEX_IMPL_STD_MUTEX=1
     # Windows socket fix
     WIN32
-)
-
-# HAVE_CONFIG_H only for libsidplayfp sources (not JUCE, which has its own pnglib config.h)
-set_source_files_properties(${SIDPLAYFP_SOURCES}
-    PROPERTIES COMPILE_DEFINITIONS HAVE_CONFIG_H
 )
 
 # MSVC parallel build fix
@@ -202,6 +231,7 @@ endif()
 target_link_libraries(Breadbin
     PRIVATE
         BreadbinAssets
+        breadbin_sid
         ghostmoon_oss::dsp
         ghostmoon_oss::core
         ghostmoon_oss::ui_synthwave
@@ -235,19 +265,14 @@ target_compile_features(BreadbinMutationTests PRIVATE cxx_std_20)
 add_executable(BreadbinIntegrationTests
     tests/IntegrationTests.cpp
     ${PLUGIN_SOURCES}
-    ${RESIDFP_SOURCES}
-    ${SIDPLAYFP_SOURCES}
 )
 target_include_directories(BreadbinIntegrationTests PRIVATE
-    src/residfp
-    ${libsidplayfp_SOURCE_DIR}/src
-    ${libsidplayfp_SOURCE_DIR}/src/builders/residfp-builder
-    ${RESIDFP_DIR}
-    ${RESIDFP_DIR}/resample
+    ${GHOSTMOON_TOOLS_INCLUDE_DIR}
     src
 )
 target_link_libraries(BreadbinIntegrationTests PRIVATE
     BreadbinAssets
+    breadbin_sid
     ghostmoon_oss::dsp
     ghostmoon_oss::core
     ghostmoon_oss::ui_synthwave
@@ -259,17 +284,16 @@ target_link_libraries(BreadbinIntegrationTests PRIVATE
     melatonin_blur
 )
 target_compile_definitions(BreadbinIntegrationTests PRIVATE
+    BREADBIN_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0
     JUCE_PLUGINHOST_LV2=0
     JUCE_PLUGINHOST_AU=0
     HB_MUTEX_IMPL_STD_MUTEX=1
     WIN32
 )
 target_compile_features(BreadbinIntegrationTests PRIVATE cxx_std_20)
-# HAVE_CONFIG_H scoped to sidplayfp sources only (already set via set_source_files_properties above)
 if(MSVC)
     target_compile_options(BreadbinIntegrationTests PRIVATE /FS)
 endif()

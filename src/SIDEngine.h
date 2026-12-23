@@ -95,6 +95,12 @@ public:
 
   // Write 4-bit volume to $D418, preserving filter mode bits.
   // Used for digi sample playback. Call before clock() each sample.
+  // Audio-thread snapshot of the three gate bits, independent of release tails.
+  int gateBits() const noexcept {
+    return voicesMuted ? 0 : (int(voiceCache[0].gateOn) |
+        (int(voiceCache[1].gateOn) << 1) | (int(voiceCache[2].gateOn) << 2));
+  }
+
   void writeVolumeRegister(uint8_t vol4bit);
 
   // Silence all voice oscillators via test bit (bit 3 of control register).

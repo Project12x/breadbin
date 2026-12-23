@@ -6,6 +6,10 @@
 SIDEngine::SIDEngine() {
   sid = std::make_unique<reSIDfp::SID>();
   sid->reset();
+  // libresidfp 1.3 adds high-passed background noise at level 5 (~+/-16 LSB) by default. Breadbin
+  // keeps the pre-1.3 near-silent floor so idle output and the silence gates behave as before.
+  // Level 1 (+/-1 LSB) is the floor: level 0 is undefined upstream (Noise::setLevel shifts by -1).
+  sid->setNoiseLevel(1);
 
   // Default to 6581
   setChipModel(ChipModel::MOS6581);
@@ -92,7 +96,7 @@ void SIDEngine::setChipModel(ChipModel model) {
   bool is6581 = (model == ChipModel::MOS6581 || model == ChipModel::MOS6581R2 ||
                  model == ChipModel::MOS6581R3 || model == ChipModel::MOS6581R4);
   sid->setChipModel(is6581 ? reSIDfp::ChipModel::MOS6581
-                           : reSIDfp::ChipModel::MOS8580);
+                           : reSIDfp::ChipModel::CSG8580);
   applyChipProfile(model);
 }
 

@@ -60,7 +60,11 @@ Translucent background: `rgba(20, 22, 34, 0.44)` → `rgba(7, 8, 14, 0.60)`. 1 p
 270° arc. Track colour: `#26262F`. Active value arc drawn in the section accent colour with a soft glow. Metallic cap: radial gradient from `#D2D2DC` (highlight) to `#5A5A66` (shadow).
 
 ### Sliders
-Inset track filled with `inset`. Accent fill from minimum to thumb position with matching glow. Metallic thumb: `#D2D2DC` → `#5A5A66` gradient, 1 px `line2` border.
+Inset track filled with `inset`. Accent fill from minimum to thumb position with matching glow. Dark raised thumb from highlighted `line2` to `panel`, 1 px edge and illuminated centre line. Vertical faders have nine scale marks.
+
+Main controls sit on smoked panels (91% panel2 to 84% bg0). The central sunset
+stays visible above the gate and output monitor. Natural key caps use a lighter
+graphite gradient (#393947 to #262635) to separate them from the sharps.
 
 ### CRT Scope
 Radial background gradient: `#0A1417` (center) → `#05080A` (edge). Waveform drawn with double-stroke bloom (wide low-alpha pass + narrow full-alpha pass). Scanlines rendered once to an offscreen image and composited — **scope displays only**, never applied to the whole window.

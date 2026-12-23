@@ -2,7 +2,7 @@
 
 ## Overview
 
-Breadbin is a JUCE 8 VST3/Standalone plugin. It uses a standard JUCE `AudioProcessor` +
+Breadbin is a JUCE 9 VST3/Standalone plugin. It uses a standard JUCE `AudioProcessor` +
 `AudioProcessorEditor` split. The audio thread runs entirely in `BreadbinProcessor::processBlock`;
 the UI thread lives in `BreadbinEditor` and its popup panels. All parameter communication between
 the two goes through JUCE's `AudioProcessorValueTreeState` (APVTS); non-APVTS state (e.g. MIDI
@@ -36,17 +36,16 @@ learn mappings, SID player position) is serialized manually in `getStateInformat
   register overlay). Owns all top-level controls and delegates popup sections to dedicated classes.
 - **`BreadbinLookAndFeel`** — `juce::LookAndFeel_V4` subclass. Overrides rotary/linear slider
   drawing, button/toggle background drawing, and combo box rendering using the `gm::ui::synthwave`
-  renderers (glowing knobs, CRT-style scope backgrounds, glass panels). Hover feedback
-  (`drawButtonBackground` / `drawToggleButton`) is implemented locally via the JUCE `isHighlighted`
-  flag — an accent edge plus faint accent wash — without touching the shared `gm::ui` renderers,
-  so that knobs (which need a separate repaint hook) can be added later without architectural
-  changes.
-- **`C64Keyboard`** — `juce::MidiKeyboardComponent` subclass declared in `PluginEditor.h`,
-  implemented in `PluginEditor.cpp`. Overrides `drawWhiteNote` and `drawBlackNote` to replace
-  the stock JUCE keyboard with C64-styled keys: dark vertical-gradient caps on white keys,
-  near-black sharps with a cyan neon top edge, cyan glow on press and a faint cyan wash on hover
-  (using `gm::ui::theme::cyan`), and Press-Start pixel-font octave labels at each C note (C2–C6).
-  Key width is set by `resizedContent()` to auto-fit the available window width.
+  renderers for knobs and scopes. Fader caps, ticks, hover feedback and the four
+  voice editor groups are local to Breadbin. Envelope plots show normalized slider travel.
+- **Activity** — the existing audio-thread snapshot publishes six synth gate bits
+  (OR across held poly slots, respecting ECO sides) and post-safety L/R block peaks
+  via relaxed atomics. The 30 Hz editor samples the latest block, so brief peaks may
+  be missed. Meters include effects and file playback. Gate lamps describe synth
+  triggers, independent of output level or release tails.
+- **`C64Keyboard`** — natural and sharp key caps use separate bevels. On-screen
+  key presses reflect the aggregate active banks in cyan, amber or both. This does
+  not identify the individual MIDI note assigned to each oscillator.
 - **Popup panels** (declared in `PluginEditor.h`, shown via `addAndMakeVisible`/`setVisible`):
   Modulation, Wavetable, Chord, SID Player, Digi. Each is styled with the Phase-C glass chrome:
   generated neon-grid backdrop, translucent glass, accent glow border, Press-Start glow title bar.
@@ -71,9 +70,16 @@ The `gm::ui::theme::cyan` (and other accent) tokens used throughout `BreadbinLoo
 
 | Library | Version | Fetch method | License | Role |
 |---|---|---|---|---|
-| JUCE | 8.0.4 | CPM | GPL v3 / commercial | Plugin framework, audio I/O, UI primitives |
-| reSIDfp / libsidplayfp | 2.16.0 | CPM (tarball) | GPL v2+ | Cycle-accurate SID emulation + .SID file playback |
-| melatonin_blur | v1.4 | FetchContent | MIT | Frosted-glass blur for popup panels; fetched into `${CMAKE_BINARY_DIR}/melatonin_blur` so `juce_add_module` finds `melatonin_blur.h` at the expected path (CPM's `-src` suffix breaks the module discovery) |
+| JUCE | 9.0.6 (`654bdbc`) | CPM | AGPL-3.0-only (selected) | Plugin framework, audio I/O, UI primitives |
+| libresidfp (reSIDfp) | 1.3.0 | CPM (tarball, SHA-256 pinned) | GPL v2+ | Cycle-accurate SID emulation (split out of libsidplayfp in 3.0) |
+| libsidplayfp | 3.1.2 | CPM (tarball, SHA-256 pinned) | GPL v2+ | .SID file playback (C64 machine + player) |
+| ghostmoon-oss | `4a21450` | CPM (or `GHOSTMOON_OSS_DIR`) | LGPL-2.1+ / MIT | ReverbSC, SilenceGate, synthwave UI renderers, ScaledEditor |
+| melatonin_blur | main `fcc1857` | FetchContent | MIT | Frosted-glass blur for popup panels; fetched into `${CMAKE_BINARY_DIR}/melatonin_blur` so `juce_add_module` finds `melatonin_blur.h` at the expected path (CPM's `-src` suffix breaks the module discovery) |
+
+Breadbin is distributed as `AGPL-3.0-only`: JUCE uses its AGPLv3 option, and
+the directly compiled `GPL-2.0-or-later` libsidplayfp/reSIDfp sources are used
+under their GPLv3-or-later option. The dependency revision and attribution
+record is maintained in `THIRD_PARTY_LICENSES.md`.
 
 ## Data Flow
 

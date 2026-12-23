@@ -2,7 +2,7 @@
 
 ## Phase 1: Core Foundation ✅
 
-- [x] Project scaffold with JUCE 8 + reSIDfp
+- [x] Project scaffold with JUCE 9 + reSIDfp
 - [x] SIDEngine wrapper class
 - [x] Dual SID architecture
 - [x] Basic audio processing pipeline
@@ -119,15 +119,27 @@
 - [x] C64 neon keyboard (`C64Keyboard` subclass — dark gradient caps, cyan neon sharps, press/hover glow, pixel-font octave labels, auto-fit width)
 - [x] Top-bar logo emblem
 
-### C64 Neon Synthwave Reskin — Phase D (Motion Design) — PENDING
+### C64 Neon Synthwave Reskin — Phase D (Motion Design) ✅
 
-- [ ] Blinking C64 cursor animation
-- [ ] Opt-in animated mod rings (default OFF)
-- [ ] Subtle scope scanline drift
+- [x] Blinking C64 cursor animation
+- [x] Opt-in animated mod rings (default OFF)
+- [x] Subtle scope scanline drift
+- [x] UI chrome repair: slim footer, Settings access, utilities moved into Settings (`d4e194e`)
 - Spec written: `docs/superpowers/specs/2026-06-07-c64-reskin-phase-d-motion-design.md`
+
+### Desktop visual polish
+
+- [x] Wordmark and panel hierarchy, dark faders, legible readouts, three rotary FX banks,
+  wider dual SID panels, voice groups with ADSR previews, compact file actions and
+  feature buttons, and higher-contrast keys. Six gate lamps and stereo output meters.
+- [ ] Owner review in the standalone and DAW, including scaling and control feel.
 
 ### Release Engineering
 
+- [x] AGPLv3 distribution choice — JUCE uses AGPLv3; the GPL-2.0-or-later SID engine uses its GPLv3-or-later option; source and attribution record in `LICENSE.md` / `THIRD_PARTY_LICENSES.md`
+- [x] Dependency repin 2026-11: JUCE 9.0.6, libsidplayfp 3.1.2 + libresidfp 1.3.0, CPM 0.43.2, melatonin_blur and ghostmoon-oss pinned (VS 2026 toolchain)
+- [ ] Listen-check the integrated libsidplayfp 3 sound changes (S2/S4/S6, external input -6 dB)
+- [ ] Adopt libresidfp 1.2-1.3 options as chip-model character: 330 pF "Galway" 6581 caps, DAC leakage, 6581 wave offset
 - [ ] DAW compatibility testing (Reaper, Ableton, FL Studio, Bitwig)
 - [ ] macOS build (AU + VST3 format)
 - [x] Factory preset pack (77 global presets, 37 voice presets, categorized submenus)

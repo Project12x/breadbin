@@ -1,10 +1,19 @@
 # Project State
 
-**Last Updated**: 2026-06-17
+**Last Updated**: 2026-12-23
 
 ## Current Status: Beta
 
 Feature-complete. In UI-polish and release-engineering phase toward 1.0.
+
+### Desktop visual review
+
+The eight-area editor pass from `5212727` is integrated on `main`. The local annotated
+`pre-visual-polish-20261223` tag preserves the starting source including the
+previously uncommitted UTF-8 fixes. Compare the original standalone and new
+Ethereal Pad view in the private Breadbin gallery. Owner review of the controls,
+keyboard and legibility is pending. The owner approved integrating the SID
+upgrade on 2026-12-23 and deferred the listening review.
 
 ### Working Features
 
@@ -57,7 +66,7 @@ Feature-complete. In UI-polish and release-engineering phase toward 1.0.
   deleted local `src/dsp/ReverbSC.h`. Tag: `checkpoint/phase-a-foundation`.
 - **C64 "Neon Synthwave" Reskin Phase B — DONE**: OptionD re-layout — two mirror-symmetric SID
   towers with in-tower CRT filter graphs, filter envelope relocated into the voice editor, FX as
-  Chorus/Delay/Reverb rows, 2-tier dock. Per-section accent colors (SID I cyan, SID II orange,
+  Chorus/Delay/Reverb banks, 2-tier dock. Per-section accent colors (SID I cyan, SID II orange,
   voice editor magenta, ADSR/Filter Env/aux/CPU greenyellow) via the `accentOf` property.
   Tag: `checkpoint/phase-b-layout`.
 - **C64 "Neon Synthwave" Reskin Phase C — DONE**: the 5 popups restyled with glass chrome (generated
@@ -68,11 +77,14 @@ Feature-complete. In UI-polish and release-engineering phase toward 1.0.
 - **UI Polish sub-phase (post-Phase-C) — DONE**:
   - Filter value readouts: Cutoff/Res knobs on both SID towers show live numeric values (JBMono, accent color, updated from editor timer).
   - Label readability pass: control labels promoted from Lato Regular to Lato Bold; sub-10px labels raised to 10px floor; toggle labels to 12px, full-brightness in both states; Press-Start pixel labels bumped 7px→8px.
-  - Hover feedback: buttons and toggles show accent edge + faint wash on mouse-over via `BreadbinLookAndFeel` JUCE highlight flag (knobs pending).
-  - C64 neon keyboard: `juce::MidiKeyboardComponent` replaced by `C64Keyboard` subclass — dark gradient key caps, near-black sharps with cyan neon top edge, cyan glow on press + hover, Press-Start octave labels (C2–C6), key width auto-fit to full window width.
-- **Phase D motion design — SPEC WRITTEN, NOT IMPLEMENTED**: design spec at
-  `docs/superpowers/specs/2026-06-07-c64-reskin-phase-d-motion-design.md` covers blinking C64
-  cursor, opt-in animated mod rings (default OFF), and subtle scope scanline drift. Parked/pending.
+  - Hover feedback: buttons and toggles show accent edge + faint wash on mouse-over via `BreadbinLookAndFeel` JUCE highlight flag with local highlights for knobs and faders.
+  - C64 neon keyboard: `juce::MidiKeyboardComponent` replaced by `C64Keyboard` subclass — dark gradient key caps, near-black sharps with cyan neon top edge, bank-coloured press and hover highlights, Press-Start octave labels (C2–C6), key width auto-fit to full window width.
+- **Phase D motion design — DONE** (`6d54a0b`, 2026-06-17): blinking C64 cursor, opt-in
+  animated mod rings (`ModulationRing`, default OFF) and scope scanline drift, per
+  `docs/superpowers/specs/2026-06-07-c64-reskin-phase-d-motion-design.md`.
+- **UI chrome repair — DONE** (`d4e194e`, 2026-06-18): slim footer with status text, Settings
+  access and poly/voicing controls; lower-frequency utilities moved into Settings. The plan's
+  checkboxes in `docs/superpowers/plans/2026-06-18-ui-chrome-repair.md` were never ticked.
 - **CPU profiling pass T1 — LANDED**: headless `--cpu-profile` section attribution and
   `--render-ab` deterministic WAV references are wired into `BreadbinIntegrationTests`.
   Fully silent mono/paraphonic SID rendering now skips after output energy decays, using
@@ -132,13 +144,17 @@ Feature-complete. In UI-polish and release-engineering phase toward 1.0.
   roadmap work after Manual ECO listening validation.
 
 ### Known Issues
+- **libsidplayfp 3.1.2 / libresidfp 1.3.0 sound change — LISTENING PENDING**:
+  S2 -0.5 dB, S4 -1.0 dB, S6 digi +1.9 dB, and external input 6 dB quieter
+  (upstream `Filter::input()` scaling). Compare `releases/ab/baseline_vs18_2026-11-26/` with
+  `releases/ab/libsidplayfp3_2026-11-26/` by ear. The 20 WAV files remain local.
 - MutationTests: 1/18 mutation survives (triangle boundary test) — pre-existing
-- Deprecated `juce::Font` constructor warnings (JUCE 8)
+- Release packaging must include the AGPLv3 and third-party licence texts listed in `THIRD_PARTY_LICENSES.md`
 - Minor: clangd lint errors related to JUCE includes (build succeeds)
 
 ## Build Status
 
-- **Windows VST3**: Building
+- **Windows VST3**: Building (VS 2026, JUCE 9.0.6)
 - **Windows Standalone**: Building (ASIO)
 - **macOS**: Not tested
 - **Linux**: Not tested
@@ -149,9 +165,9 @@ Feature-complete. In UI-polish and release-engineering phase toward 1.0.
 |-------|-------|--------|
 | BreadbinLFOTests | 484 | Pass |
 | BreadbinMutationTests | 18 mutations (17 killed) | 5.6% survival |
-| BreadbinIntegrationTests | 497 | Pass |
+| BreadbinIntegrationTests | 512 | Pass (Release, 2026-12-23, including gate and final block level checks) |
 
-Run: `ctest --test-dir build -C Release`
+Run: `ctest --test-dir build-vs18 -C Release`
 
 ## Performance Baseline
 
@@ -188,7 +204,7 @@ breadbin/
 │   ├── SIDEngine.cpp/h          # reSIDfp wrapper, 8 chip model profiles
 │   ├── SidFilePlayer.cpp/h      # .SID file playback (full libsidplayfp engine)
 │   ├── DigiSampler.h            # WAV digi sample (4-bit / 8-bit storage)
-│   └── residfp/                 # Local config headers for reSIDfp build
+│   └── residfp/config.h         # Stub autotools config.h for libsidplayfp (other .in templates are generated by CMake)
 │   (ScaledEditor.h → gm::ui::ScaledEditor in ghostmoon-oss; dsp/ReverbSC.h → gm::ReverbSC)
 ├── tests/
 │   ├── LFOTests.cpp             # LFO waveform math (standalone)
@@ -196,5 +212,5 @@ breadbin/
 │   └── IntegrationTests.cpp     # Full signal-path integration/regression (JUCE-linked)
 ├── assets/                      # background_clean.png, logo.png, fonts (Lato, JetBrains Mono, etc.)
 ├── releases/                    # preserved build artifacts (per build-preservation policy)
-└── build/                       # CMake output; JUCE 8 + libsidplayfp + ghostmoon-oss fetched via CPM/GHOSTMOON_OSS_DIR
+└── build-vs18/                  # CMake output (VS 2026); all dependencies fetched at pinned revisions via CPM/FetchContent
 ```

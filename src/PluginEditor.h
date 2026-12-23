@@ -30,7 +30,7 @@ public:
   }
 
   juce::Font getComboBoxFont(juce::ComboBox &) override {
-    return boldFont.withHeight(11.0f);
+    return boldFont.withHeight(13.0f);
   }
   juce::Font getPopupMenuFont() override { return boldFont.withHeight(11.0f); }
   juce::Font getSliderPopupFont(juce::Slider &) override {
@@ -86,7 +86,11 @@ public:
 
   juce::Label *createSliderTextBox(juce::Slider &slider) override {
     auto *l = juce::LookAndFeel_V4::createSliderTextBox(slider);
-    l->setFont(monoFont.withHeight(11.0f));
+    l->setFont(monoFont.withHeight(12.0f));
+    l->setBorderSize(juce::BorderSize<int>(0));
+    l->setColour(juce::Label::outlineColourId, gm::ui::theme::line);
+    l->setColour(juce::Label::backgroundColourId, gm::ui::theme::inset);
+    l->setColour(juce::Label::textColourId, gm::ui::theme::txt);
     return l;
   }
 
@@ -899,8 +903,8 @@ private:
 // Interactive filter frequency response display for SID filter sections
 class FilterDisplay : public juce::Component {
 public:
-  FilterDisplay(MappableSlider &cutoff, MappableSlider &res)
-      : cutoffSlider(cutoff), resSlider(res) {}
+  FilterDisplay(MappableSlider &cutoff, MappableSlider &res, juce::Colour colour)
+      : cutoffSlider(cutoff), resSlider(res), traceColour(colour) {}
 
   void setFont(const juce::Font &f) { displayFont = f; }
   void setMonoFont(const juce::Font &f) { monoFont = f; }
@@ -983,12 +987,12 @@ public:
     }
 
     // Phosphor trace
-    gm::ui::drawScopeTrace(g, curve, gm::ui::theme::cyan);
+    gm::ui::drawScopeTrace(g, curve, traceColour);
 
     // Cutoff frequency vertical marker
     float cxMark = b.getX() + px + pw * std::log(fcHz / kMinHz) / logRange;
     if (cxMark > b.getX() + px && cxMark < b.getX() + px + pw) {
-      g.setColour(gm::ui::theme::cyan.withAlpha(0.35f));
+      g.setColour(traceColour.withAlpha(0.35f));
       g.drawVerticalLine(static_cast<int>(cxMark), b.getY() + py,
                          b.getY() + py + ph);
     }
@@ -1042,6 +1046,7 @@ private:
   int  dragStartRes     = 0;
   juce::Font displayFont;
   juce::Font monoFont;
+  const juce::Colour traceColour;
   int scanlineDriftOffset = 0;
   juce::Image scanlineCache;
 
@@ -1062,6 +1067,9 @@ private:
 class C64Keyboard : public juce::MidiKeyboardComponent {
 public:
   using juce::MidiKeyboardComponent::MidiKeyboardComponent;
+  void setGateMask(int mask) {
+    if (mask != gates) { gates = mask; repaint(); }
+  }
   void setLabelFont(juce::Font f) { labelFont = f; }
   void drawWhiteNote(int midiNoteNumber, juce::Graphics &g, juce::Rectangle<float> area,
                      bool isDown, bool isOver, juce::Colour lineColour,
@@ -1070,6 +1078,7 @@ public:
                      bool isDown, bool isOver, juce::Colour noteFillColour) override;
 
 private:
+  int gates = 0;
   juce::Font labelFont;
 };
 
@@ -1111,6 +1120,9 @@ private:
   // Monospaced font for numeric displays (JetBrains Mono)
   juce::Font monoFont;
   // Custom look and feel for ComboBox fonts
+  juce::Rectangle<int> monitorBounds, ampPlot, filterPlot;
+  int displayedGates = 0;
+  float outputL = 0, outputR = 0;
   BreadbinLookAndFeel customLookAndFeel;
 
   // Currently selected voice (0-5)
@@ -1219,8 +1231,8 @@ private:
   juce::Label rightPanLabel;
 
   // Filter response displays (interactive, one per SID)
-  FilterDisplay filterDisplay_L{leftCutoffSlider, leftResonanceSlider};
-  FilterDisplay filterDisplay_R{rightCutoffSlider, rightResonanceSlider};
+  FilterDisplay filterDisplay_L{leftCutoffSlider, leftResonanceSlider, gm::ui::theme::cyan};
+  FilterDisplay filterDisplay_R{rightCutoffSlider, rightResonanceSlider, gm::ui::theme::orange};
 
   // ========== VOICE EDITOR (edits selected voice) ==========
   juce::Label voiceEditorLabel;
@@ -1476,7 +1488,7 @@ private:
   ModulationRing pwRing;
   ModulationRing resRingL, resRingR;
   ModulationRing pitchRing;
-  juce::TextButton modRingToggleButton{"MOD ◉"};
+  juce::TextButton modRingToggleButton{juce::String::fromUTF8("MOD ◉")};
   bool modRingsEnabled = false;
   int animationFrame = 0;
 

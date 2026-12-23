@@ -3,37 +3,39 @@
 ## Building
 
 ### Prerequisites
-- Visual Studio 2022 with C++ workload
-- CMake 3.22+
-- JUCE 8.0.4 and libsidplayfp 2.16.0 (fetched automatically via CPM)
-- Optional: Steinberg ASIO SDK at `C:/SDKs/asiosdk/ASIOSDK` for ASIO standalone support
+- Visual Studio 2026 (18) with C++ workload (VS 2022 is no longer installed on the dev host)
+- CMake 4.2+ for the `Visual Studio 18 2026` generator; VS 2026 bundles CMake 4.3 at
+  `C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`
+- JUCE 9.0.6, libsidplayfp, melatonin_blur and ghostmoon-oss (all fetched automatically via CPM/FetchContent at pinned commits)
+- Optional: set `-DGHOSTMOON_OSS_DIR=<checkout>` to build against a local ghostmoon-oss instead of the pin
+- No external ASIO SDK is required; JUCE 9 bundles the required ASIO headers for Windows standalone support
 
 ### Build Steps
 
 ```powershell
 # Configure
-cmake -B build -G "Visual Studio 17 2022"
+cmake -B build-vs18 -G "Visual Studio 18 2026"
 
 # Build Release
-cmake --build build --config Release
+cmake --build build-vs18 --config Release
 
 # Build Release (clean — required when you see MSB8028 or stale-artifact symptoms;
 # shared intermediate dirs between JUCE module targets can corrupt incremental links)
-cmake --build build --config Release --target Breadbin_All --clean-first
+cmake --build build-vs18 --config Release --target Breadbin_All --clean-first
 
 # Build Debug
-cmake --build build --config Debug
+cmake --build build-vs18 --config Debug
 ```
 
 ### Test
 
 ```powershell
-ctest --test-dir build -C Release
+ctest --test-dir build-vs18 -C Release
 ```
 
 ### Output Locations
-- **Standalone**: `build/Breadbin_artefacts/Release/Standalone/Breadbin.exe`
-- **VST3**: `build/Breadbin_artefacts/Release/VST3/Breadbin.vst3/`
+- **Standalone**: `build-vs18/Breadbin_artefacts/Release/Standalone/Breadbin.exe`
+- **VST3**: `build-vs18/Breadbin_artefacts/Release/VST3/Breadbin.vst3/`
 
 ## Installation
 

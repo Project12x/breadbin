@@ -134,6 +134,8 @@ public:
     PolySidRenderRole role = PolySidRenderRole::Pair;
   };
   struct VoiceActivitySnapshot {
+    int gates = 0;
+    float peakL = 0, peakR = 0;
     VoiceMode voiceMode = VoiceMode::Mono;
     int polyMaxNotes = 4;
     int heldParaVoices = 0;
@@ -507,6 +509,8 @@ private:
   std::atomic<float> *polyMaxNotesPtr = nullptr;
   std::atomic<int> publishedVoiceMode{0};
   std::atomic<int> publishedPolyMaxNotes{4};
+  std::atomic<int> publishedGates{0};
+  std::atomic<float> publishedPeakL{0}, publishedPeakR{0};
   std::atomic<int> publishedHeldParaVoices{0};
   std::atomic<int> publishedHeldPolyVoices{0};
   std::atomic<int> publishedSoundingPolyVoices{0};

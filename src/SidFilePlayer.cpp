@@ -4,23 +4,22 @@
 #include "sidplayfp/SidTune.h"
 #include "sidplayfp/SidTuneInfo.h"
 #include "sidplayfp/SidConfig.h"
-#include "residfp.h"
+#include "builders/residfp-builder/residfp.h"
 
 #include <algorithm>
 #include <cstring>
 #include <cmath>
 
-// Number of stereo frames to produce per player thread iteration
-static constexpr int CHUNK_FRAMES = 1024;
+// C64 cycles emulated per player thread iteration. 20000 is libsidplayfp 3's per-call cap
+// (MAX_CYCLES): ~20 ms PAL, ~880 stereo frames at the 44.1 kHz engine rate.
+static constexpr unsigned int CHUNK_CYCLES = 20000;
 
 SidFilePlayer::SidFilePlayer()
 {
     engine = std::make_unique<sidplayfp>();
+    // libsidplayfp 3.x: the builder creates SID emulations on demand during config(), and the
+    // filter is on by default (per-SID control moved to sidplayfp::filter()).
     builder = std::make_unique<ReSIDfpBuilder>("Breadbin Player");
-
-    // Create SID emulations (up to 3 for multi-SID tunes)
-    builder->create(3);
-    builder->filter(true);
 }
 
 SidFilePlayer::~SidFilePlayer()
@@ -50,7 +49,6 @@ bool SidFilePlayer::loadFile(const std::string& filePath)
     // Configure engine at fixed internal rate (resampling to host rate done externally)
     SidConfig cfg;
     cfg.frequency = static_cast<uint_least32_t>(ENGINE_SAMPLE_RATE);
-    cfg.playback = SidConfig::STEREO;
     cfg.sidEmulation = builder.get();
     cfg.defaultSidModel = SidConfig::MOS6581;
     cfg.defaultC64Model = SidConfig::PAL;
@@ -69,6 +67,9 @@ bool SidFilePlayer::loadFile(const std::string& filePath)
         loaded.store(false);
         return false;
     }
+
+    // 3.x: play() fills per-SID buffers; the stereo mixer must be rebuilt after each config().
+    engine->initMixer(true);
 
     loaded.store(true);
     return true;
@@ -175,9 +176,9 @@ void SidFilePlayer::selectSubtune(int subtune)
         engine->load(tune.get());
         SidConfig cfg = engine->config();
         cfg.frequency = static_cast<uint_least32_t>(ENGINE_SAMPLE_RATE);
-        cfg.playback = SidConfig::STEREO;
         cfg.sidEmulation = builder.get();
         engine->config(cfg);
+        engine->initMixer(true);
     }
 
     if (wasPlaying)
@@ -260,8 +261,14 @@ SidFilePlayer::RegisterSnapshot SidFilePlayer::getRegisterSnapshot() const
 
 void SidFilePlayer::playerThreadFunc()
 {
-    // Stereo interleaved buffer: L, R, L, R, ...
-    std::vector<short> rawBuffer(static_cast<size_t>(CHUNK_FRAMES) * 2);
+    // Stereo interleaved buffer: L, R, L, R, ... sized by the engine for one chunk.
+    const int bufSize = engine->getBufSize(CHUNK_CYCLES);
+    if (bufSize <= 0)
+    {
+        playing.store(false);
+        return;
+    }
+    std::vector<short> rawBuffer(static_cast<size_t>(bufSize));
 
     while (!threadShouldExit.load(std::memory_order_relaxed))
     {
@@ -283,19 +290,18 @@ void SidFilePlayer::playerThreadFunc()
             continue;
         }
 
-        // Produce audio: count = total 16-bit samples (stereo interleaved)
-        uint_least32_t produced = engine->play(rawBuffer.data(),
-                                               static_cast<uint_least32_t>(rawBuffer.size()));
-
-        if (produced == 0)
+        // Emulate a chunk, then mix the per-SID buffers to interleaved stereo.
+        const int samples = engine->play(CHUNK_CYCLES);
+        if (samples < 0)
         {
-            // Tune ended or error
+            // Emulation error (e.g. CPU halt instruction)
             playing.store(false);
             break;
         }
+        const unsigned int produced = engine->mix(rawBuffer.data(), static_cast<unsigned int>(samples));
 
         // Convert interleaved 16-bit stereo to float and write to ring buffer
-        int stereoFrames = static_cast<int>(produced) / 2;
+        int stereoFrames = std::min(static_cast<int>(produced) / 2, bufSize / 2);
         wp = writePos.load(std::memory_order_relaxed);
         rp = readPos.load(std::memory_order_acquire);
 
